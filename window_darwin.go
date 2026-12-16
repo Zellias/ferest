@@ -1,0 +1,28 @@
+package main
+
+/*
+#cgo CFLAGS: -x objective-c -fobjc-arc
+#cgo LDFLAGS: -framework Cocoa -framework WebKit
+#include <stdlib.h>
+void ferestRun(const char *url);
+void ferestAttention(void);
+*/
+import "C"
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+// Cocoa only works on the process's first thread.
+func init() { runtime.LockOSThread() }
+
+func alreadyRunning(string) bool { return false } // macOS itself reopens a running app
+
+// runWindow shows the app window and returns only when the app quits.
+func runWindow(a *App, link string) {
+	a.notify = func() { C.ferestAttention() }
+	url := C.CString(link)
+	defer C.free(unsafe.Pointer(url))
+	C.ferestRun(url)
+}

@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>فرست — انتقال فایل در شبکه</title>
+<style>
+  @font-face { font-family:Vazirmatn; src:url(/fonts/Vazirmatn-Regular.ttf); font-weight:400; font-display:swap; }
+  @font-face { font-family:Vazirmatn; src:url(/fonts/Vazirmatn-Bold.ttf); font-weight:700; font-display:swap; }
+  :root { --bg:#f3f4f8; --card:#fff; --text:#171a21; --muted:#667085; --line:#e4e7ee; --accent:#4f5bd5; --soft:#eef0fd; --ok:#127a3e; --bad:#c22b2b; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1116; --card:#181b23; --text:#e9ebf1; --muted:#949caf; --line:#282d39; --accent:#7c87f5; --soft:#232747; --ok:#4ade80; --bad:#f87171; } }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.8 Vazirmatn, Tahoma, system-ui, sans-serif; }
+  main { max-width:660px; margin:0 auto; padding:28px 16px 60px; }
+  h1 { margin:0; font-size:28px; font-weight:700; line-height:1.4; }
+  h2 { font-size:15px; font-weight:700; margin:0; }
+  .head { margin:28px 0 10px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px 16px; margin-bottom:10px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .grow { flex:1; min-width:0; overflow-wrap:anywhere; }
+  button { font:inherit; font-size:14px; border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:10px; padding:4px 16px; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button.main { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:700; }
+  button:disabled { opacity:.45; cursor:default; }
+  .drop { border:2px dashed var(--line); border-radius:16px; padding:26px; text-align:center; background:var(--card); }
+  .drop.over { border-color:var(--accent); background:var(--soft); }
+  .avatar { width:44px; height:44px; border-radius:50%; background:var(--soft); color:var(--accent); display:grid; place-items:center; font-weight:700; font-size:18px; flex:none; }
+  .peer.on { border-color:var(--accent); cursor:pointer; }
+  .peer.sel { box-shadow:0 0 0 2px var(--accent); background:var(--soft); }
+  .peer.sel .avatar { background:var(--accent); color:#fff; }
+  .ask { border:2px solid var(--accent); }
+  .code { font-size:26px; font-weight:700; letter-spacing:6px; color:var(--accent); direction:ltr; }
+  .spin { width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  progress { width:100%; height:8px; accent-color:var(--accent); }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  bdi { unicode-bidi:isolate; }
+</style>
+</head>
+<body>
+<main>
+  <div class="row">
+    <div class="grow">
+      <h1>فرست</h1>
+      <div class="muted" id="me">در حال اتصال…</div>
+    </div>
+    <button id="openDir">پوشهٔ دریافتی‌ها</button>
+    <button id="quit">خروج</button>
+  </div>
+
+  <div id="requests"></div>
+
+  <div class="row head">
+    <h2 class="grow">دستگاه‌های اطراف</h2>
+    <span class="spin" id="spin" hidden></span>
+    <button id="scan">جستجوی دوباره</button>
+  </div>
+  <div id="peers"></div>
+
+  <div class="head"><h2>ارسال فایل</h2></div>
+  <div class="drop" id="drop">
+    <div>فایل‌ها را اینجا بکشید</div>
+    <div class="row" style="justify-content:center;margin-top:8px">
+      <button id="pickFiles">انتخاب فایل</button>
+      <button id="pickDir">انتخاب پوشه</button>
+    </div>
+    <input type="file" id="files" multiple hidden>
+    <input type="file" id="folder" webkitdirectory hidden>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <div class="grow muted" id="picked">هنوز فایلی انتخاب نشده</div>
+    <button id="clear">پاک کردن</button>
+    <button class="main" id="send" disabled>ارسال</button>
+  </div>
+
+  <div class="head" id="trTitle" hidden><h2>انتقال‌ها</h2></div>
+  <div id="sends"></div>
+  <div id="incoming"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+if (location.hash.length > 1) { sessionStorage.token = location.hash.slice(1); history.replaceState(null, "", "/"); }
+const token = sessionStorage.token || "";
+const api = (path, opt = {}) => fetch(path, { ...opt, headers: { "X-Token": token, ...(opt.headers || {}) } });
+
+let picked = [], selected = null, peers = [], sending = 0, stopped = false;
+const connecting = {}; // computer id -> { code, abort }
+const errors = {};     // computer id -> why the last connect failed
+
+// File and computer names come from other machines, so they are only ever set as text.
+function el(tag, cls, ...kids) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  e.append(...kids);
+  return e;
+}
+const name = s => el("bdi", "", s);
+function size(n) {
+  const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0;
+  while (n >= 1024 && i < 4) { n /= 1024; i++; }
+  return (i ? n.toFixed(1) : n) + " " + u[i];
+}
+const sum = files => files.reduce((a, f) => a + f.size, 0);
+
+function renderPicked() {
+  $("picked").replaceChildren(picked.length
+    ? el("span", "", picked.length + " فایل · ", name(size(sum(picked.map(p => p.file)))), " · ", name(picked.slice(0, 3).map(p => p.name).join("، ")), picked.length > 3 ? " …" : "")
+    : "هنوز فایلی انتخاب نشده");
+  $("send").disabled = !picked.length || !peers.some(p => p.id === selected && p.connected);
+}
+
+function addFiles(list) {
+  for (const { file, name } of list) picked.push({ file, name });
+  renderPicked();
+}
+const fromInput = input => [...input.files].map(f => ({ file: f, name: f.webkitRelativePath || f.name }));
+for (const [btn, input] of [["pickFiles", "files"], ["pickDir", "folder"]]) {
+  $(btn).onclick = () => $(input).click();
+  $(input).onchange = () => { addFiles(fromInput($(input))); $(input).value = ""; };
+}
+$("clear").onclick = () => { picked = []; renderPicked(); };
+
+// Walks dropped folders.
+async function walk(entry, prefix, out) {
+  if (entry.isFile) {
+    const file = await new Promise((ok, no) => entry.file(ok, no));
+    out.push({ file, name: prefix + file.name });
+  } else {
+    const reader = entry.createReader();
+    for (;;) {
+      const batch = await new Promise((ok, no) => reader.readEntries(ok, no));
+      if (!batch.length) break;
+      for (const child of batch) await walk(child, prefix + entry.name + "/", out);
+    }
+  }
+}
+addEventListener("dragover", e => { e.preventDefault(); $("drop").classList.add("over"); });
+addEventListener("dragleave", e => { if (!e.relatedTarget) $("drop").classList.remove("over"); });
+addEventListener("drop", async e => {
+  e.preventDefault();
+  $("drop").classList.remove("over");
+  const entries = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry?.()).filter(Boolean);
+  const out = [];
+  for (const entry of entries) await walk(entry, "", out);
+  addFiles(out);
+});
+
+$("send").onclick = async () => {
+  const peer = peers.find(p => p.id === selected);
+  if (!peer?.connected || !picked.length) return;
+  const files = picked; picked = []; renderPicked();
+
+  const status = el("div", "muted", "در حال شروع…");
+  const bar = el("progress"); bar.max = sum(files.map(p => p.file)) || 1; bar.value = 0;
+  const cancel = el("button", "", "لغو");
+  $("sends").prepend(el("div", "card", el("div", "row", el("div", "grow", "ارسال " + files.length + " فایل به ", name(peer.name)), cancel), bar, status));
+  $("trTitle").hidden = false;
+
+  const abort = new AbortController();
+  let xhr = null;
+  cancel.onclick = () => { abort.abort(); xhr?.abort(); };
+  sending++;
+  const finish = (text, cls) => { sending--; status.textContent = text; status.className = cls; cancel.remove(); };
+
+  try {
+    const res = await api("/api/offer", { method: "POST", signal: abort.signal,
+      body: JSON.stringify({ peer: peer.id, files: files.map(p => ({ name: p.name, size: p.file.size })) }) });
+    if (!res.ok) {
+      const why = { 401: "اتصال قطع شده است؛ دوباره وصل شوید", 400: "نام یا تعداد فایل‌ها پذیرفته نشد" };
+      return finish(why[res.status] || "اتصال به کامپیوتر مقصد ممکن نشد (فایروال را بررسی کنید)", "bad");
+    }
+    const { id } = await res.json();
+    let before = 0;
+    for (let i = 0; i < files.length; i++) {
+      await new Promise((ok, no) => {
+        if (abort.signal.aborted) return no();
+        xhr = new XMLHttpRequest();
+        xhr.open("POST", "/api/send?id=" + id + "&index=" + i);
+        xhr.setRequestHeader("X-Token", token);
+        xhr.upload.onprogress = e => {
+          bar.value = before + e.loaded;
+          status.textContent = Math.floor(100 * bar.value / bar.max) + "٪ · " + files[i].name;
+        };
+        xhr.onload = () => xhr.status === 200 ? ok() : no();
+        xhr.onerror = xhr.onabort = () => no();
+        xhr.send(files[i].file);
+      });
+      before += files[i].file.size;
+    }
+    bar.value = bar.max;
+    finish("ارسال شد ✓", "ok");
+  } catch {
+    finish(abort.signal.aborted ? "لغو شد" : "ارسال ناموفق بود", "bad");
+  }
+};
+
+addEventListener("beforeunload", e => { if (sending) e.preventDefault(); });
+// Lets the Windows version quit soon after its window is closed.
+addEventListener("pagehide", () => api("/api/bye", { method: "POST", keepalive: true }));
+
+const post = path => api(path, { method: "POST" });
+$("scan").onclick = () => post("/api/scan").then(() => poll.now());
+
+async function connect(p) {
+  const code = String(crypto.getRandomValues(new Uint16Array(1))[0] % 10000).padStart(4, "0");
+  const abort = new AbortController();
+  connecting[p.id] = { code, abort };
+  delete errors[p.id];
+  poll.now();
+  try {
+    const res = await api("/api/connect?peer=" + p.id + "&code=" + code, { method: "POST", signal: abort.signal });
+    if (res.ok) selected = p.id;
+    else errors[p.id] = { 403: "درخواست رد شد", 408: "جوابی داده نشد", 429: "آن دستگاه مشغول است" }[res.status] || "وصل نشد؛ فایروال آن دستگاه را بررسی کنید";
+  } catch {
+    if (!abort.signal.aborted) errors[p.id] = "وصل نشد";
+  }
+  delete connecting[p.id];
+  poll.now();
+}
+
+function peerCard(p) {
+  const os = { windows: "ویندوز", darwin: "مک" }[p.os] || p.os;
+  const wait = connecting[p.id];
+  const info = el("div", "grow", el("div", "", name(p.name)));
+  const card = el("div", "card peer row", el("div", "avatar", [...p.name][0] || "?"), info);
+  const button = (text, cls, onclick) => {
+    const b = el("button", cls, text);
+    b.onclick = e => { e.stopPropagation(); onclick(); };
+    card.append(b);
+  };
+  if (p.connected) {
+    info.append(el("div", "muted ok", os + " · متصل" + (p.id === selected ? " · مقصد ارسال" : "")));
+    card.classList.add("on");
+    if (p.id === selected) card.classList.add("sel");
+    card.tabIndex = 0;
+    card.onclick = () => { selected = p.id; poll.now(); };
+    card.onkeydown = e => { if (e.key === "Enter") card.onclick(); };
+    button("قطع اتصال", "", () => post("/api/disconnect?peer=" + p.id).then(() => poll.now()));
+  } else if (wait) {
+    info.append(el("div", "muted", "در دستگاه مقابل «قبول» را بزنید. کد: ", name(wait.code)));
+    button("لغو", "", () => wait.abort.abort());
+  } else {
+    info.append(el("div", "muted", os));
+    if (errors[p.id]) info.append(el("div", "muted bad", errors[p.id]));
+    button("اتصال", "main", () => connect(p));
+  }
+  return card;
+}
+
+$("openDir").onclick = () => api("/api/open", { method: "POST" });
+$("quit").onclick = async () => {
+  await api("/api/quit", { method: "POST" });
+  stopped = true;
+  document.querySelector("main").replaceChildren("برنامه بسته شد. می‌توانید این پنجره را ببندید.");
+};
+
+// Cards are rebuilt only when their data changes, so buttons stay clickable.
+const last = {};
+function render(id, data, build) {
+  const key = JSON.stringify(data);
+  if (last[id] === key) return;
+  last[id] = key;
+  $(id).replaceChildren(...build());
+}
+
+async function poll() {
+  if (stopped) return;
+  try {
+    const res = await api("/api/state");
+    if (res.status === 403) { $("me").textContent = "این صفحه منقضی شده؛ برنامه را دوباره اجرا کنید."; return; }
+    const s = await res.json();
+    $("me").replaceChildren("این دستگاه با نام ", name(s.name), " دیده می‌شود");
+    peers = s.peers;
+    const linked = peers.filter(p => p.connected);
+    if (!linked.some(p => p.id === selected)) selected = linked[0]?.id || null;
+    $("spin").hidden = !s.scanning;
+    $("scan").disabled = s.scanning;
+    render("peers", [peers.map(p => [p.id, p.name, p.os, p.connected]), selected, Object.entries(connecting).map(([k, v]) => [k, v.code]), errors, s.scanning],
+      () => peers.length ? peers.map(peerCard) : [el("div", "card muted", s.scanning ? "در حال جستجوی شبکه…" : "دستگاهی پیدا نشد. برنامه را روی کامپیوتر دیگر هم اجرا کنید و «جستجوی دوباره» را بزنید.")]);
+    renderPicked();
+
+    render("requests", s.requests.map(q => q.id), () => s.requests.map(q => {
+      const yes = el("button", "main", "قبول"), no = el("button", "", "رد");
+      const reply = v => post("/api/answer?id=" + q.id + "&accept=" + v).then(() => poll.now());
+      yes.onclick = () => reply(1); no.onclick = () => reply(0);
+      return el("div", "card ask",
+        el("div", "row", el("div", "grow", name(q.from), " می‌خواهد وصل شود"), yes, no),
+        el("div", "row", el("span", "muted", "کد دو دستگاه باید یکی باشد:"), el("span", "code", q.code)),
+        el("div", "muted", "بعد از قبول، این دستگاه می‌تواند بدون پرسیدن فایل بفرستد."));
+    }));
+    document.title = s.requests.length ? "● درخواست اتصال — فرست" : "فرست — انتقال فایل در شبکه";
+
+    render("incoming", s.incoming, () => s.incoming.map(t => {
+      const bar = el("progress"); bar.max = t.total || 1; bar.value = t.status === "done" ? bar.max : t.done;
+      const state = { active: ["در حال دریافت…", "muted"], done: ["دریافت شد ✓", "ok"], failed: ["دریافت ناتمام ماند", "bad"] }[t.status];
+      return el("div", "card", el("div", "", "دریافت از ", name(t.from), " · " + t.saved + " از " + t.count + " فایل"), bar, el("div", state[1], state[0]));
+    }));
+    if (s.incoming.length) $("trTitle").hidden = false;
+  } catch {
+    $("me").textContent = "برنامه در حال اجرا نیست.";
+  }
+}
+let timer;
+poll.now = async () => { clearTimeout(timer); await poll(); timer = setTimeout(poll.now, 1000); };
+poll.now();
+</script>
+</body>
+</html>

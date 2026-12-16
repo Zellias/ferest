@@ -1,0 +1,55 @@
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache: false }
+      - run: go test ./...
+      - run: ./build-mac.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: dist/Ferest-Mac.dmg }
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache: false }
+      - run: go test ./...
+      - name: Build Ferest.exe
+        run: |
+          go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -ico assets/icon.ico -o rsrc_windows_amd64.syso
+          go build -trimpath -ldflags="-s -w -H windowsgui" -o Ferest.exe .
+      - name: Check that it starts and answers
+        run: |
+          $p = Start-Process .\Ferest.exe -ArgumentList "-no-browser" -PassThru
+          Start-Sleep 3
+          $info = Invoke-RestMethod http://127.0.0.1:47821/info
+          Stop-Process $p
+          if ($info.app -ne "ferest") { throw "no answer" }
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: Ferest.exe }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { merge-multiple: true }
+      - run: gh release create "$GITHUB_REF_NAME" Ferest-Mac.dmg Ferest.exe --repo "$GITHUB_REPOSITORY" --title "Ferest $GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
