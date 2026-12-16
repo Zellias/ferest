@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.media.MediaScannerConnection;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.Network;
@@ -68,6 +69,8 @@ public class FerestService extends Service {
         LinkProperties link = connectivity.getLinkProperties(connectivity.getActiveNetwork());
         if (link != null) dns = firstDns(link);
         start();
+        // Files received by earlier versions were saved but never listed.
+        new Thread(() -> scan(downloads())).start();
 
         watcher = new ConnectivityManager.NetworkCallback() {
             @Override public void onLinkPropertiesChanged(Network n, LinkProperties p) {
@@ -113,8 +116,22 @@ public class FerestService extends Service {
         return out.toString();
     }
 
+    private static File downloads() {
+        return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Ferest");
+    }
+
+    /** Adds a file, or everything in a folder, to the system's file list so file apps show it. */
+    private void scan(File file) {
+        File[] inside = file.listFiles();
+        if (inside != null) {
+            for (File f : inside) if (!f.getName().startsWith(".")) scan(f);
+        } else if (file.isFile()) {
+            MediaScannerConnection.scanFile(getApplicationContext(), new String[]{file.getAbsolutePath()}, null, null);
+        }
+    }
+
     private void start() {
-        File downloads = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Ferest");
+        File downloads = downloads();
         ProcessBuilder b = new ProcessBuilder(getApplicationInfo().nativeLibraryDir + "/libferest.so");
         Map<String, String> env = b.environment();
         env.put("HOME", getFilesDir().getAbsolutePath());
@@ -149,7 +166,9 @@ public class FerestService extends Service {
 
     private void handle(String line) {
         main.post(() -> {
-            if (line.startsWith("URL ")) {
+            if (line.startsWith("SAVED ")) {
+                scan(new File(line.substring(6)));
+            } else if (line.startsWith("URL ")) {
                 url = line.substring(4);
                 if (screen != null) screen.show(url);
             } else if (line.equals("ATTENTION")) {

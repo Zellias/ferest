@@ -71,6 +71,8 @@ func alreadyRunning(string) bool { return false } // the Java service keeps a si
 // runWindow gives the page address to the app and runs until the app goes away.
 func runWindow(a *App, link string) {
 	a.notify = func() { fmt.Println("ATTENTION") }
+	// Android's file apps only show what the system has been told about.
+	a.saved = func(file string) { fmt.Println("SAVED " + file) }
 	fmt.Println("URL " + link)
 	in := bufio.NewScanner(os.Stdin)
 	for in.Scan() {

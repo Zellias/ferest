@@ -122,7 +122,8 @@ type App struct {
 	links    map[string]*link // by computer id
 	scanning bool
 	udp      *net.UDPConn
-	notify   func() // draws attention to the window; may be nil
+	notify   func()            // draws attention to the window; may be nil
+	saved    func(file string) // told about every received file; may be nil
 	lastSeen time.Time
 	bye      bool
 	in       map[string]*Incoming
@@ -658,7 +659,13 @@ func (a *App) save(dir string, meta FileMeta, body io.Reader) error {
 		}
 		final = fmt.Sprintf("%s (%d)%s", stem, i, ext)
 	}
-	return root.Rename(tmp, final)
+	if err := root.Rename(tmp, final); err != nil {
+		return err
+	}
+	if a.saved != nil {
+		a.saved(filepath.Join(dir, filepath.FromSlash(final)))
+	}
+	return nil
 }
 
 // expire marks transfers whose sender went quiet between files.
