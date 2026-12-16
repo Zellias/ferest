@@ -7,113 +7,250 @@
 <style>
   @font-face { font-family:Vazirmatn; src:url(/fonts/Vazirmatn-Regular.ttf); font-weight:400; font-display:swap; }
   @font-face { font-family:Vazirmatn; src:url(/fonts/Vazirmatn-Bold.ttf); font-weight:700; font-display:swap; }
-  :root { --bg:#f3f4f8; --card:#fff; --text:#171a21; --muted:#667085; --line:#e4e7ee; --accent:#4f5bd5; --soft:#eef0fd; --ok:#127a3e; --bad:#c22b2b; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#0f1116; --card:#181b23; --text:#e9ebf1; --muted:#949caf; --line:#282d39; --accent:#7c87f5; --soft:#232747; --ok:#4ade80; --bad:#f87171; } }
+  :root {
+    --bg:#f5f6fb; --card:rgba(255,255,255,.82); --solid:#fff; --text:#151829; --muted:#6a7089; --line:rgba(20,24,60,.09);
+    --a1:#6d5efc; --a2:#3aa8ff; --accent:#5b54ee; --soft:rgba(109,94,252,.10);
+    --ok:#0f9f63; --bad:#d9364c; --shadow:0 1px 2px rgba(20,24,60,.05), 0 12px 32px -16px rgba(20,24,60,.18);
+    --glow1:rgba(109,94,252,.22); --glow2:rgba(58,168,255,.18); --ease:cubic-bezier(.2,.8,.2,1); --spring:cubic-bezier(.34,1.45,.5,1);
+  }
+  @media (prefers-color-scheme: dark) { :root {
+    --bg:#090a10; --card:rgba(25,27,40,.72); --solid:#161826; --text:#eef0fa; --muted:#9298b3; --line:rgba(255,255,255,.08);
+    --accent:#9d93ff; --soft:rgba(125,111,255,.16); --ok:#3ddc97; --bad:#ff6b81;
+    --shadow:inset 0 1px 0 rgba(255,255,255,.04), 0 18px 40px -20px rgba(0,0,0,.7); --glow1:rgba(109,94,252,.28); --glow2:rgba(58,168,255,.16);
+  } }
   * { box-sizing:border-box; }
   [hidden] { display:none !important; }
-  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.8 Vazirmatn, Tahoma, system-ui, sans-serif; }
-  main { max-width:660px; margin:0 auto; padding:28px 16px 60px; }
-  h1 { margin:0; font-size:28px; font-weight:700; line-height:1.4; }
-  h2 { font-size:15px; font-weight:700; margin:0; }
-  .head { margin:28px 0 10px; }
-  .muted { color:var(--muted); font-size:13px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px 16px; margin-bottom:10px; }
-  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-  .grow { flex:1; min-width:0; overflow-wrap:anywhere; }
-  button { font:inherit; font-size:14px; border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:10px; padding:4px 16px; cursor:pointer; }
-  button:hover:not(:disabled) { border-color:var(--accent); }
-  button.main { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:700; }
-  button:disabled { opacity:.45; cursor:default; }
-  input[type=text] { font:inherit; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:4px 12px; min-width:0; }
-  input[type=checkbox] { accent-color:var(--accent); width:16px; height:16px; }
-  .path { direction:ltr; text-align:right; }
-  .drop { border:2px dashed var(--line); border-radius:16px; padding:26px; text-align:center; background:var(--card); }
-  .drop.over { border-color:var(--accent); background:var(--soft); }
-  .avatar { width:44px; height:44px; border-radius:50%; background:var(--soft); color:var(--accent); display:grid; place-items:center; font-weight:700; font-size:18px; flex:none; }
-  .peer.on { border-color:var(--accent); cursor:pointer; }
-  .peer.sel { box-shadow:0 0 0 2px var(--accent); background:var(--soft); }
-  .peer.sel .avatar { background:var(--accent); color:#fff; }
-  .ask { border:2px solid var(--accent); }
-  .code { font-size:26px; font-weight:700; letter-spacing:6px; color:var(--accent); direction:ltr; }
-  .spin { width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; }
-  @keyframes spin { to { transform:rotate(360deg); } }
-  progress { width:100%; height:8px; accent-color:var(--accent); }
-  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  body { margin:0; min-height:100vh; background:var(--bg); color:var(--text); font:15px/1.8 Vazirmatn, Tahoma, system-ui, sans-serif; -webkit-font-smoothing:antialiased; }
+  /* two slow drifting lights behind everything */
+  body::before, body::after { content:""; position:fixed; z-index:-1; width:520px; height:520px; border-radius:50%; pointer-events:none; animation:drift 18s ease-in-out infinite alternate; }
+  body::before { top:-240px; right:-160px; background:radial-gradient(closest-side, var(--glow1), transparent); }
+  body::after { bottom:-260px; left:-180px; background:radial-gradient(closest-side, var(--glow2), transparent); animation-delay:-9s; }
+  main { max-width:640px; margin:0 auto; padding:24px 18px 64px; }
+  h1 { margin:0; font-size:22px; font-weight:700; line-height:1.5; }
+  h2 { font-size:13px; font-weight:700; margin:0; color:var(--muted); }
   bdi { unicode-bidi:isolate; }
+  .muted { color:var(--muted); font-size:13px; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  .row { display:flex; gap:12px; align-items:center; }
+  .grow { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .head { margin:28px 4px 12px; min-height:34px; }
+
+  svg.i { width:20px; height:20px; flex:none; }
+  button { font:inherit; font-size:13.5px; display:inline-flex; align-items:center; justify-content:center; gap:7px; border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:12px; padding:6px 14px; cursor:pointer; white-space:nowrap;
+    transition:transform .2s var(--spring), border-color .2s, box-shadow .25s, background .2s, opacity .2s; }
+  button:hover:not(:disabled) { transform:translateY(-1px); border-color:var(--accent); }
+  button:active:not(:disabled) { transform:scale(.96); }
+  button:disabled { opacity:.45; cursor:default; }
+  button.main { background:linear-gradient(135deg, var(--a1), var(--a2)); border-color:transparent; color:#fff; font-weight:700; box-shadow:0 8px 22px -10px var(--a1); }
+  button.main:hover:not(:disabled) { box-shadow:0 12px 28px -10px var(--a1); border-color:transparent; }
+  button.main:disabled { box-shadow:none; }
+  button.icon { width:40px; height:40px; padding:0; border-radius:14px; }
+  button.icon:hover svg { animation:wiggle .5s var(--ease); }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+  .card { background:var(--card); border:1px solid var(--line); border-radius:20px; padding:14px 16px; margin-bottom:10px; box-shadow:var(--shadow); -webkit-backdrop-filter:blur(18px); backdrop-filter:blur(18px); }
+  .enter { animation:rise .5s var(--ease) both; }
+  .tile { width:46px; height:46px; border-radius:15px; display:grid; place-items:center; flex:none; background:var(--soft); color:var(--accent); position:relative; transition:background .3s, color .3s, transform .3s var(--spring); }
+  .tile svg.i { width:26px; height:26px; }
+  .logo { width:50px; height:50px; border-radius:16px; background:linear-gradient(135deg, var(--a1), var(--a2)); color:#fff; box-shadow:0 10px 26px -10px var(--a1); }
+  .live { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--ok); margin-left:6px; animation:beat 2s infinite; }
+
+  .peer { transition:border-color .25s, box-shadow .3s, transform .25s var(--ease); }
+  .peer:hover { transform:translateY(-2px); }
+  .peer.on { cursor:pointer; }
+  .peer.sel { border-color:var(--accent); box-shadow:0 0 0 3px var(--soft), var(--shadow); }
+  .peer.sel .tile { background:linear-gradient(135deg, var(--a1), var(--a2)); color:#fff; transform:scale(1.04); }
+  .title { font-weight:700; line-height:1.6; }
+  .waiting { position:relative; overflow:hidden; }
+  .waiting::after { content:""; position:absolute; inset:0; background:linear-gradient(100deg, transparent 30%, var(--soft) 50%, transparent 70%); animation:sweep 1.6s infinite; pointer-events:none; }
+
+  .radar { text-align:center; padding:30px 16px 22px; }
+  .rings { width:96px; height:96px; margin:0 auto 14px; position:relative; display:grid; place-items:center; }
+  .rings i { position:absolute; inset:14px; border-radius:50%; border:1.5px solid var(--accent); opacity:0; animation:ping 2.4s var(--ease) infinite; }
+  .rings i:nth-child(2) { animation-delay:.8s; } .rings i:nth-child(3) { animation-delay:1.6s; }
+  .radar.still .rings i { animation:none; }
+  .rings .tile { width:60px; height:60px; border-radius:50%; }
+  .rings .tile svg.i { width:32px; height:32px; }
+
+  #scan.busy svg { animation:spin 1s linear infinite; }
+
+  .drop { position:relative; text-align:center; padding:28px 18px 22px; border-radius:24px; background:var(--card); box-shadow:var(--shadow); cursor:default; transition:transform .3s var(--spring), background .3s; }
+  .drop > svg.border { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; }
+  .drop > svg.border rect { fill:none; stroke:var(--line); stroke-width:2; stroke-dasharray:7 7; transition:stroke .3s; x:1px; y:1px; width:calc(100% - 2px); height:calc(100% - 2px); rx:23px; }
+  .drop.over { transform:scale(1.02); background:var(--soft); }
+  .drop.over > svg.border rect { stroke:var(--accent); animation:march .6s linear infinite; }
+  .drop .tile { width:62px; height:62px; border-radius:20px; margin:0 auto 10px; animation:float 3.6s ease-in-out infinite; }
+  .drop .tile svg.i { width:34px; height:34px; }
+  .drop.over .tile { background:linear-gradient(135deg, var(--a1), var(--a2)); color:#fff; animation-duration:.9s; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin:10px 2px 0; }
+  .chip { display:inline-flex; align-items:center; gap:6px; max-width:100%; padding:3px 10px; border-radius:99px; background:var(--soft); font-size:12.5px; animation:pop .35s var(--spring) both; }
+  .chip svg.i { width:15px; height:15px; color:var(--accent); }
+  .chip bdi { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:200px; }
+
+  .bar { height:8px; border-radius:99px; background:var(--soft); overflow:hidden; margin:12px 0 6px; direction:rtl; }
+  .bar i { display:block; height:100%; width:0; border-radius:99px; background:linear-gradient(270deg, var(--a1), var(--a2)); position:relative; overflow:hidden; transition:width .35s var(--ease), background .3s; }
+  .bar i::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); animation:sweep 1.3s linear infinite; }
+  .done .bar i { background:var(--ok); } .failed .bar i { background:var(--bad); }
+  .done .bar i::after, .failed .bar i::after { display:none; }
+  .done .tile { background:rgba(61,220,151,.16); color:var(--ok); animation:pop .5s var(--spring); }
+  .failed .tile { background:rgba(255,107,129,.16); color:var(--bad); animation:shake .45s; }
+  .percent { font-weight:700; font-variant-numeric:tabular-nums; }
+
+  .veil { position:fixed; inset:0; z-index:5; display:grid; place-items:center; padding:18px; background:rgba(8,9,18,.45); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); animation:fade .25s both; overflow:auto; }
+  .sheet { width:100%; max-width:440px; background:var(--solid); border:1px solid var(--line); border-radius:28px; padding:22px; box-shadow:0 30px 80px -30px rgba(0,0,0,.55); animation:sheet .45s var(--spring) both; }
+  .ask .sheet { text-align:center; margin-bottom:10px; }
+  .ask .tile { width:68px; height:68px; border-radius:22px; margin:0 auto 8px; }
+  .ask .tile svg.i { width:38px; height:38px; }
+  .code { display:flex; justify-content:center; gap:8px; direction:ltr; margin:12px 0 6px; }
+  .code b { width:46px; height:56px; display:grid; place-items:center; font-size:26px; border-radius:14px; background:var(--soft); color:var(--accent); animation:pop .45s var(--spring) both; }
+  .code b:nth-child(2) { animation-delay:.06s; } .code b:nth-child(3) { animation-delay:.12s; } .code b:nth-child(4) { animation-delay:.18s; }
+  .actions { display:flex; gap:10px; margin-top:16px; }
+  .actions button { flex:1; padding:10px; }
+
+  .field { margin-top:16px; padding-top:14px; border-top:1px solid var(--line); }
+  input[type=text] { font:inherit; background:var(--soft); color:var(--text); border:1px solid transparent; border-radius:12px; padding:6px 14px; min-width:0; transition:border-color .2s, box-shadow .2s; }
+  input[type=text]:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--soft); }
+  .switch { appearance:none; -webkit-appearance:none; width:46px; height:27px; margin:0; border-radius:99px; background:var(--line); position:relative; cursor:pointer; flex:none; transition:background .3s; }
+  .switch::before { content:""; position:absolute; top:3px; right:3px; width:21px; height:21px; border-radius:50%; background:#fff; box-shadow:0 2px 6px rgba(0,0,0,.3); transition:transform .35s var(--spring); }
+  .switch:checked { background:linear-gradient(135deg, var(--a1), var(--a2)); }
+  .switch:checked::before { transform:translateX(-19px); }
+  .path { direction:ltr; text-align:right; }
+  a { color:var(--accent); }
+
+  #update { border-color:var(--accent); margin-top:18px; animation:rise .5s var(--ease) both; }
+  .bye { min-height:80vh; display:grid; place-items:center; text-align:center; animation:rise .6s var(--ease) both; }
+
+  @keyframes drift { to { transform:translate(-60px, 50px) scale(1.15); } }
+  @keyframes rise { from { opacity:0; transform:translateY(14px) scale(.98); } }
+  @keyframes fade { from { opacity:0; } }
+  @keyframes sheet { from { opacity:0; transform:translateY(30px) scale(.94); } }
+  @keyframes pop { from { opacity:0; transform:scale(.5); } }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @keyframes ping { 0% { transform:scale(.7); opacity:.7; } 100% { transform:scale(1.9); opacity:0; } }
+  @keyframes float { 50% { transform:translateY(-6px); } }
+  @keyframes march { to { stroke-dashoffset:-14; } }
+  @keyframes sweep { from { transform:translateX(100%); } to { transform:translateX(-100%); } }
+  @keyframes beat { 0% { box-shadow:0 0 0 0 rgba(61,220,151,.55); } 70%,100% { box-shadow:0 0 0 7px rgba(61,220,151,0); } }
+  @keyframes wiggle { 30% { transform:rotate(-12deg) scale(1.1); } 65% { transform:rotate(9deg); } }
+  @keyframes shake { 25% { transform:translateX(5px); } 50% { transform:translateX(-4px); } 75% { transform:translateX(2px); } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } }
 </style>
 </head>
 <body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+<symbol id="i-laptop" viewBox="0 0 24 24"><path d="M4.93881 4.58579C4.35303 5.17157 4.35303 6.11438 4.35303 8V15H19.6471V8C19.6471 6.11438 19.6471 5.17157 19.0614 4.58579C18.4756 4 17.5328 4 15.6471 4H8.35303C6.46741 4 5.5246 4 4.93881 4.58579Z" fill="currentColor" opacity=".45"/><path d="M21.3916 17.3359C21.4359 17.3816 21.4578 17.4049 21.4785 17.4277C21.7996 17.7803 21.9843 18.2363 21.999 18.7129C22 18.7436 22 18.7755 22 18.8389C22 18.988 22.0001 19.063 21.9961 19.126C21.9326 20.1312 21.1312 20.9326 20.126 20.9961C20.063 21.0001 19.988 21 19.8389 21H4.16113C4.01204 21 3.93699 21.0001 3.87402 20.9961C2.86879 20.9326 2.06742 20.1312 2.00391 19.126C1.99994 19.063 2 18.988 2 18.8389C2 18.7755 2.00004 18.7436 2.00098 18.7129C2.01572 18.2363 2.20044 17.7803 2.52148 17.4277C2.54224 17.4049 2.56409 17.3817 2.6084 17.3359L3.90332 16H20.0967L21.3916 17.3359ZM9.5 18.25C9.08579 18.25 8.75 18.5858 8.75 19C8.75 19.4142 9.08579 19.75 9.5 19.75H14.5C14.9142 19.75 15.25 19.4142 15.25 19C15.25 18.5858 14.9142 18.25 14.5 18.25H9.5Z" fill-rule="evenodd" clip-rule="evenodd" fill="currentColor"/><path d="M12 6C12.4142 6 12.75 6.33579 12.75 6.75C12.75 7.16421 12.4142 7.5 12 7.5C11.5858 7.5 11.25 7.16421 11.25 6.75C11.25 6.33579 11.5858 6 12 6Z" fill="currentColor"/></symbol>
+<symbol id="i-monitor" viewBox="0 0 24 24"><path d="M10 2H14C17.7712 2 19.6569 2 20.8284 3.17157C22 4.34315 22 6.22876 22 10V11C22 11.5516 22 12.5494 21.9935 13H2.00652C2 12.5494 2 11.5516 2 11V10C2 6.22876 2 4.34315 3.17157 3.17157C4.34315 2 6.22876 2 10 2Z" fill="currentColor" opacity=".45"/><path d="M7.9846 17.5C5.14528 17.5 3.72562 17.5 2.84356 16.6213C2.27207 16.052 2.07085 15.2579 2 14V13H22V14C21.9292 15.2579 21.7279 16.052 21.1564 16.6213C20.2744 17.5 18.8547 17.5 16.0154 17.5H12.7529V21.5H16.0154C16.4312 21.5 16.7683 21.8358 16.7683 22.25C16.7683 22.6642 16.4312 23 16.0154 23H7.9846C7.56879 23 7.23171 22.6642 7.23171 22.25C7.23171 21.8358 7.56879 21.5 7.9846 21.5H11.2471V17.5H7.9846Z" fill="currentColor"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><path d="M14.2788 2.15224C13.9085 2 13.439 2 12.5 2C11.561 2 11.0915 2 10.7212 2.15224C10.2274 2.35523 9.83509 2.74458 9.63056 3.23463C9.53719 3.45834 9.50065 3.7185 9.48635 4.09799C9.46534 4.65568 9.17716 5.17189 8.69017 5.45093C8.20318 5.72996 7.60864 5.71954 7.11149 5.45876C6.77318 5.2813 6.52789 5.18262 6.28599 5.15102C5.75609 5.08178 5.22018 5.22429 4.79616 5.5472C4.47814 5.78938 4.24339 6.1929 3.7739 6.99993C3.30441 7.80697 3.06967 8.21048 3.01735 8.60491C2.94758 9.1308 3.09118 9.66266 3.41655 10.0835C3.56506 10.2756 3.77377 10.437 4.0977 10.639C4.57391 10.936 4.88032 11.4419 4.88029 12C4.88026 12.5581 4.57386 13.0639 4.0977 13.3608C3.77372 13.5629 3.56497 13.7244 3.41645 13.9165C3.09108 14.3373 2.94749 14.8691 3.01725 15.395C3.06957 15.7894 3.30432 16.193 3.7738 17C4.24329 17.807 4.47804 18.2106 4.79606 18.4527C5.22008 18.7756 5.75599 18.9181 6.28589 18.8489C6.52778 18.8173 6.77305 18.7186 7.11133 18.5412C7.60852 18.2804 8.2031 18.27 8.69012 18.549C9.17714 18.8281 9.46533 19.3443 9.48635 19.9021C9.50065 20.2815 9.53719 20.5417 9.63056 20.7654C9.83509 21.2554 10.2274 21.6448 10.7212 21.8478C11.0915 22 11.561 22 12.5 22C13.439 22 13.9085 22 14.2788 21.8478C14.7726 21.6448 15.1649 21.2554 15.3694 20.7654C15.4628 20.5417 15.4994 20.2815 15.5137 19.902C15.5347 19.3443 15.8228 18.8281 16.3098 18.549C16.7968 18.2699 17.3914 18.2804 17.8886 18.5412C18.2269 18.7186 18.4721 18.8172 18.714 18.8488C19.2439 18.9181 19.7798 18.7756 20.2038 18.4527C20.5219 18.2105 20.7566 17.807 21.2261 16.9999C21.6956 16.1929 21.9303 15.7894 21.9827 15.395C22.0524 14.8691 21.9088 14.3372 21.5835 13.9164C21.4349 13.7243 21.2262 13.5628 20.9022 13.3608C20.4261 13.0639 20.1197 12.558 20.1197 11.9999C20.1197 11.4418 20.4261 10.9361 20.9022 10.6392C21.2263 10.4371 21.435 10.2757 21.5836 10.0835C21.9089 9.66273 22.0525 9.13087 21.9828 8.60497C21.9304 8.21055 21.6957 7.80703 21.2262 7C20.7567 6.19297 20.522 5.78945 20.2039 5.54727C19.7799 5.22436 19.244 5.08185 18.7141 5.15109C18.4722 5.18269 18.2269 5.28136 17.8887 5.4588C17.3915 5.71959 16.7969 5.73002 16.3099 5.45096C15.8229 5.17191 15.5347 4.65566 15.5136 4.09794C15.4993 3.71848 15.4628 3.45833 15.3694 3.23463C15.1649 2.74458 14.7726 2.35523 14.2788 2.15224Z" fill-rule="evenodd" clip-rule="evenodd" fill="currentColor" opacity=".45"/><path d="M15.5222 12C15.5222 13.6569 14.1689 15 12.4994 15C10.8299 15 9.47656 13.6569 9.47656 12C9.47656 10.3431 10.8299 9 12.4994 9C14.1689 9 15.5222 10.3431 15.5222 12Z" fill="currentColor"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M2 6.94975C2 6.06722 2 5.62595 2.06935 5.25839C2.37464 3.64031 3.64031 2.37464 5.25839 2.06935C5.62595 2 6.06722 2 6.94975 2C7.33642 2 7.52976 2 7.71557 2.01738C8.51665 2.09229 9.27652 2.40704 9.89594 2.92051C10.0396 3.03961 10.1763 3.17633 10.4497 3.44975L11 4C11.8158 4.81578 12.2237 5.22367 12.7121 5.49543C12.9804 5.64471 13.2651 5.7626 13.5604 5.84678C14.0979 6 14.6747 6 15.8284 6H16.2021C18.8345 6 20.1506 6 21.0062 6.76946C21.0849 6.84024 21.1598 6.91514 21.2305 6.99383C22 7.84935 22 9.16554 22 11.7979V14C22 17.7712 22 19.6569 20.8284 20.8284C19.6569 22 17.7712 22 14 22H10C6.22876 22 4.34315 22 3.17157 20.8284C2 19.6569 2 17.7712 2 14V6.94975Z" fill="currentColor" opacity=".45"/><path d="M18 9.25C18.4142 9.25 18.75 9.58579 18.75 10C18.75 10.4142 18.4142 10.75 18 10.75H13C12.5858 10.75 12.25 10.4142 12.25 10C12.25 9.58579 12.5858 9.25 13 9.25H18Z" fill="currentColor"/><path d="M16.5 3C16.9642 3 17.1967 2.99976 17.3916 3.02539C18.7378 3.20262 19.7974 4.26221 19.9746 5.6084C19.9949 5.76258 19.9991 5.94008 20 6.2373C19.1592 5.99982 17.9811 6 16.2021 6H15.8291C14.6754 6 14.0981 5.9999 13.5605 5.84668C13.2653 5.76251 12.9802 5.64439 12.7119 5.49512C12.2237 5.22336 11.8155 4.8155 11 4L10.4502 3.4502C10.2349 3.2349 10.1042 3.10392 9.98828 3H16.5Z" fill="currentColor"/></symbol>
+<symbol id="i-folderadd" viewBox="0 0 24 24"><path d="M22 13.75V11.5479C22 8.91554 22 7.59935 21.2305 6.74383C21.1598 6.66514 21.0849 6.59024 21.0062 6.51946C20.1506 5.75 18.8345 5.75 16.2021 5.75H15.8284C14.6747 5.75 14.0979 5.75 13.5604 5.59678C13.2651 5.5126 12.9804 5.39471 12.7121 5.24543C12.2237 4.97367 11.8158 4.56578 11 3.75L10.4497 3.19975C10.1763 2.92633 10.0396 2.78961 9.89594 2.67051C9.27652 2.15704 8.51665 1.84229 7.71557 1.76738C7.52976 1.75 7.33642 1.75 6.94975 1.75C6.06722 1.75 5.62595 1.75 5.25839 1.81935C3.64031 2.12464 2.37464 3.39031 2.06935 5.00839C2 5.37595 2 5.81722 2 6.69975V13.75C2 17.5212 2 19.4069 3.17157 20.5784C4.34315 21.75 6.22876 21.75 10 21.75H14C17.7712 21.75 19.6569 21.75 20.8284 20.5784C22 19.4069 22 17.5212 22 13.75Z" fill="currentColor" opacity=".45"/><path d="M12 11C12.4142 11 12.75 11.3358 12.75 11.75V13H14C14.4142 13 14.75 13.3358 14.75 13.75C14.75 14.1642 14.4142 14.5 14 14.5H12.75V15.75C12.75 16.1642 12.4142 16.5 12 16.5C11.5858 16.5 11.25 16.1642 11.25 15.75V14.5H10C9.58579 14.5 9.25 14.1642 9.25 13.75C9.25 13.3358 9.58579 13 10 13H11.25V11.75C11.25 11.3358 11.5858 11 12 11Z" fill="currentColor"/></symbol>
+<symbol id="i-quit" viewBox="0 0 24 24"><path d="M15.9998 2L14.9998 2C12.1714 2 10.7576 2.00023 9.87891 2.87891C9.00023 3.75759 9.00023 5.1718 9.00023 8.00023L9.00023 16.0002C9.00023 18.8287 9.00023 20.2429 9.87891 21.1215C10.7574 22 12.1706 22 14.9976 22L14.9998 22L15.9998 22C18.8282 22 20.2424 22 21.1211 21.1213C21.9998 20.2426 21.9998 18.8284 21.9998 16L21.9998 8L21.9998 7.99998C21.9998 5.17157 21.9998 3.75736 21.1211 2.87868C20.2424 2 18.8282 2 15.9998 2Z" fill="currentColor" opacity=".45"/><path d="M15.75 12C15.75 11.5858 15.4142 11.25 15 11.25L4.02744 11.25L5.98809 9.56943C6.30259 9.29986 6.33901 8.82639 6.06944 8.51189C5.79988 8.1974 5.3264 8.16098 5.01191 8.43054L1.51191 11.4305C1.34567 11.573 1.25 11.781 1.25 12C1.25 12.2189 1.34567 12.4269 1.51191 12.5694L5.01191 15.5694C5.3264 15.839 5.79988 15.8026 6.06944 15.4881C6.33901 15.1736 6.30259 14.7001 5.98809 14.4305L4.02744 12.75L15 12.75C15.4142 12.75 15.75 12.4142 15.75 12Z" fill-rule="evenodd" clip-rule="evenodd" fill="currentColor"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20.8412 10.4666C20.5491 10.1778 20.0789 10.1778 19.7868 10.4666L18.1005 12.1333C17.8842 12.3471 17.8185 12.6703 17.934 12.9517C18.0496 13.233 18.3236 13.4167 18.6278 13.4167H19.5269C19.1456 17.2462 15.876 20.25 11.8828 20.25C9.10034 20.25 6.66595 18.7903 5.31804 16.6061C5.10051 16.2536 4.63841 16.1442 4.28591 16.3618C3.93342 16.5793 3.82401 17.0414 4.04154 17.3939C5.65416 20.007 8.56414 21.75 11.8828 21.75C16.6907 21.75 20.6476 18.0892 21.0332 13.4167H22.0002C22.3044 13.4167 22.5784 13.233 22.694 12.9517C22.8096 12.6703 22.7438 12.3471 22.5275 12.1333L20.8412 10.4666Z" fill="currentColor" opacity=".45"/><path d="M12.0789 2.25C7.2854 2.25 3.34478 5.913 2.96055 10.5833H2.00002C1.69614 10.5833 1.42229 10.7667 1.30655 11.0477C1.19081 11.3287 1.25606 11.6517 1.47178 11.8657L3.15159 13.5324C3.444 13.8225 3.91567 13.8225 4.20808 13.5324L5.88789 11.8657C6.10361 11.6517 6.16886 11.3287 6.05312 11.0477C5.93738 10.7667 5.66353 10.5833 5.35965 10.5833H4.4668C4.84652 6.75167 8.10479 3.75 12.0789 3.75C14.8484 3.75 17.2727 5.20845 18.6156 7.39279C18.8325 7.74565 19.2944 7.85585 19.6473 7.63892C20.0002 7.42199 20.1104 6.96007 19.8934 6.60721C18.2871 3.99427 15.3873 2.25 12.0789 2.25Z" fill="currentColor"/></symbol>
+<symbol id="i-upload" viewBox="0 0 24 24"><path d="M22 15.9998V14.9998C22 12.1714 21.9998 10.7576 21.1211 9.87891C20.2424 9.00023 18.8282 9.00023 15.9998 9.00023H7.99977C5.17135 9.00023 3.75713 9.00023 2.87845 9.87891C2 10.7574 2 12.1706 2 14.9976V14.9998V15.9998C2 18.8282 2 20.2424 2.87868 21.1211C3.75736 21.9998 5.17157 21.9998 8 21.9998H16H16C18.8284 21.9998 20.2426 21.9998 21.1213 21.1211C22 20.2424 22 18.8282 22 15.9998Z" fill="currentColor" opacity=".45"/><path d="M12 15.75C12.4142 15.75 12.75 15.4142 12.75 15L12.75 4.02744L14.4306 5.98809C14.7001 6.30259 15.1736 6.33901 15.4881 6.06944C15.8026 5.79988 15.839 5.3264 15.5695 5.01191L12.5695 1.51191C12.427 1.34567 12.219 1.25 12 1.25C11.7811 1.25 11.5731 1.34567 11.4306 1.51191L8.43057 5.01191C8.161 5.3264 8.19743 5.79988 8.51192 6.06944C8.82641 6.33901 9.29989 6.30259 9.56946 5.98809L11.25 4.02744L11.25 15C11.25 15.4142 11.5858 15.75 12 15.75Z" fill-rule="evenodd" clip-rule="evenodd" fill="currentColor"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M14 22H10C6.22876 22 4.34315 22 3.17157 20.8284C2 19.6569 2 17.7712 2 14V10C2 6.22876 2 4.34315 3.17157 3.17157C4.34315 2 6.23869 2 10.0298 2C10.6358 2 11.1214 2 11.53 2.01666C11.5166 2.09659 11.5095 2.17813 11.5092 2.26057L11.5 5.09497C11.4999 6.19207 11.4998 7.16164 11.6049 7.94316C11.7188 8.79028 11.9803 9.63726 12.6716 10.3285C13.3628 11.0198 14.2098 11.2813 15.0569 11.3952C15.8385 11.5003 16.808 11.5002 17.9051 11.5001L18 11.5001H21.9574C22 12.0344 22 12.6901 22 13.5629V14C22 17.7712 22 19.6569 20.8284 20.8284C19.6569 22 17.7712 22 14 22Z" fill-rule="evenodd" clip-rule="evenodd" fill="currentColor" opacity=".45"/><path d="M11.5092 2.2601L11.5 5.0945C11.4999 6.1916 11.4998 7.16117 11.6049 7.94269C11.7188 8.78981 11.9803 9.6368 12.6716 10.3281C13.3629 11.0193 14.2098 11.2808 15.057 11.3947C15.8385 11.4998 16.808 11.4997 17.9051 11.4996L21.9574 11.4996C21.9698 11.6552 21.9786 11.821 21.9848 11.9995H22C22 11.732 22 11.5983 21.9901 11.4408C21.9335 10.5463 21.5617 9.52125 21.0315 8.79853C20.9382 8.6713 20.8743 8.59493 20.7467 8.44218C19.9542 7.49359 18.911 6.31193 18 5.49953C17.1892 4.77645 16.0787 3.98536 15.1101 3.3385C14.2781 2.78275 13.862 2.50487 13.2915 2.29834C13.1403 2.24359 12.9408 2.18311 12.7846 2.14466C12.4006 2.05013 12.0268 2.01725 11.5 2.00586L11.5092 2.2601Z" fill="currentColor"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M8.6095 8.46678C8.37019 8.34713 8.26749 8.06029 8.37646 7.81593L10.5271 2.99336C11.1174 1.66961 12.8818 1.66961 13.4722 2.99336L17.4401 11.8911C17.6313 12.3198 17.1797 12.7519 16.7598 12.542L8.6095 8.46678Z" fill="currentColor" opacity=".45"/><path d="M8.03789 9.8573C7.78315 9.72993 7.47363 9.84076 7.35763 10.1009L3.16496 19.5026C2.49789 20.9984 3.97914 22.55 5.36689 21.809L11.2706 18.657C11.7298 18.4118 12.2702 18.4118 12.7294 18.657L18.6331 21.809C20.0209 22.55 21.5021 20.9984 20.835 19.5026L19.2634 15.9782C19.0748 15.5554 18.7453 15.211 18.3312 15.004L8.03789 9.8573Z" fill="currentColor"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M6.75 15C6.75 12.1005 9.10051 9.75 12 9.75H14C14.4142 9.75 14.75 9.41421 14.75 9C14.75 8.58579 14.4142 8.25 14 8.25H12C8.27208 8.25 5.25 11.2721 5.25 15C5.25 18.7279 8.27208 21.75 12 21.75H16C19.7279 21.75 22.75 18.7279 22.75 15C22.75 13.2717 22.0995 11.6935 21.0311 10.4998C20.7548 10.1912 20.2807 10.1649 19.972 10.4411C19.6634 10.7174 19.6371 11.1915 19.9134 11.5002C20.7451 12.4295 21.25 13.6549 21.25 15C21.25 17.8995 18.8995 20.25 16 20.25H12C9.10051 20.25 6.75 17.8995 6.75 15Z" fill="currentColor" opacity=".45"/><path d="M8 2.25C4.27208 2.25 1.25 5.27208 1.25 9C1.25 10.7283 1.90054 12.3065 2.96894 13.5002C3.24518 13.8088 3.71933 13.8351 4.02797 13.5589C4.33662 13.2826 4.36288 12.8085 4.08664 12.4998C3.25487 11.5705 2.75 10.3451 2.75 9C2.75 6.10051 5.10051 3.75 8 3.75H12C14.8995 3.75 17.25 6.10051 17.25 9C17.25 11.8995 14.8995 14.25 12 14.25H10C9.58579 14.25 9.25 14.5858 9.25 15C9.25 15.4142 9.58579 15.75 10 15.75H12C15.7279 15.75 18.75 12.7279 18.75 9C18.75 5.27208 15.7279 2.25 12 2.25H8Z" fill-rule="evenodd" clip-rule="evenodd" fill="currentColor"/></symbol>
+<symbol id="i-ok" viewBox="0 0 24 24"><path d="M22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12Z" fill="currentColor" opacity=".45"/><path d="M16.0303 8.96967C16.3232 9.26256 16.3232 9.73744 16.0303 10.0303L11.0303 15.0303C10.7374 15.3232 10.2626 15.3232 9.96967 15.0303L7.96967 13.0303C7.67678 12.7374 7.67678 12.2626 7.96967 11.9697C8.26256 11.6768 8.73744 11.6768 9.03033 11.9697L10.5 13.4393L12.7348 11.2045L14.9697 8.96967C15.2626 8.67678 15.7374 8.67678 16.0303 8.96967Z" fill="currentColor"/></symbol>
+<symbol id="i-bad" viewBox="0 0 24 24"><path d="M22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22C17.5228 22 22 17.5228 22 12Z" fill="currentColor" opacity=".45"/><path d="M12 6.25C12.4142 6.25 12.75 6.58579 12.75 7V13C12.75 13.4142 12.4142 13.75 12 13.75C11.5858 13.75 11.25 13.4142 11.25 13V7C11.25 6.58579 11.5858 6.25 12 6.25Z" fill="currentColor"/><path d="M12 17C12.5523 17 13 16.5523 13 16C13 15.4477 12.5523 15 12 15C11.4477 15 11 15.4477 11 16C11 16.5523 11.4477 17 12 17Z" fill="currentColor"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="M22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12Z" fill="currentColor" opacity=".45"/><path d="M8.96967 8.96967C9.26256 8.67678 9.73744 8.67678 10.0303 8.96967L12 10.9394L13.9697 8.96969C14.2626 8.6768 14.7374 8.6768 15.0303 8.96969C15.3232 9.26258 15.3232 9.73746 15.0303 10.0304L13.0607 12L15.0303 13.9696C15.3232 14.2625 15.3232 14.7374 15.0303 15.0303C14.7374 15.3232 14.2625 15.3232 13.9696 15.0303L12 13.0607L10.0304 15.0303C9.73746 15.3232 9.26258 15.3232 8.96969 15.0303C8.6768 14.7374 8.6768 14.2626 8.96969 13.9697L10.9394 12L8.96967 10.0303C8.67678 9.73744 8.67678 9.26256 8.96967 8.96967Z" fill="currentColor"/></symbol>
+<symbol id="i-radar" viewBox="0 0 24 24"><path d="M12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z" fill="currentColor" opacity=".45"/><path d="M11.1256 6.82338C11.846 6.70116 12.6041 6.72817 13.3586 6.93033C16.1585 7.68056 17.8201 10.5585 17.0699 13.3584C16.3196 16.1583 13.4417 17.8199 10.6418 17.0697C7.84187 16.3194 6.18028 13.4415 6.93051 10.6416C7.05878 10.1629 7.24878 9.7184 7.48934 9.31389L8.19792 9.8874C7.84968 10.5131 7.65108 11.2339 7.65108 12C7.65108 14.4019 9.59824 16.3491 12.0002 16.3491C14.4021 16.3491 16.3493 14.4019 16.3493 12C16.3493 9.59805 14.4021 7.65089 12.0002 7.65089C11.586 7.65089 11.2502 7.98668 11.2502 8.40089C11.2502 8.81511 11.586 9.15089 12.0002 9.15089C13.5737 9.15089 14.8493 10.4265 14.8493 12C14.8493 13.5735 13.5737 14.8491 12.0002 14.8491C10.4267 14.8491 9.15108 13.5735 9.15108 12C9.15108 11.5916 9.23669 11.2038 9.3911 10.8531L11.5283 12.583C11.8503 12.8436 12.3226 12.7938 12.5832 12.4718C12.8438 12.1499 12.794 11.6776 12.472 11.417L8.27423 8.01941C7.7127 7.56491 6.80868 7.60723 6.3558 8.29795C5.97114 8.8846 5.67251 9.54098 5.48162 10.2534C4.51698 13.8535 6.65344 17.5539 10.2535 18.5186C13.8536 19.4832 17.5541 17.3467 18.5187 13.7466C19.4834 10.1465 17.3469 6.44608 13.7468 5.48144C12.7798 5.22232 11.8035 5.18693 10.8747 5.34452C10.4664 5.41381 10.1915 5.80103 10.2608 6.20941C10.33 6.61779 10.7173 6.89267 11.1256 6.82338Z" fill="currentColor"/></symbol>
+<symbol id="i-update" viewBox="0 0 24 24"><path d="M6.50001 18L6.50001 17.9105C6.49991 17.0449 6.49981 16.2512 6.58661 15.6056C6.6822 14.8946 6.90709 14.1432 7.52514 13.5251C8.14319 12.9071 8.89464 12.6822 9.6056 12.5866C10.2512 12.4998 11.0449 12.4999 11.9105 12.5H12.0895C12.9551 12.4999 13.7488 12.4998 14.3944 12.5866C15.1054 12.6822 15.8568 12.9071 16.4749 13.5251C17.0929 14.1432 17.3178 14.8946 17.4134 15.6056C17.4989 16.2417 17.5001 17.0215 17.5 17.8722C20.0726 17.3221 22 15.0599 22 12.3529C22 9.88113 20.393 7.78024 18.1551 7.01498C17.8371 4.19371 15.4159 2 12.4762 2C9.32028 2 6.7619 4.52827 6.7619 7.64706C6.7619 8.33687 6.88706 8.9978 7.11616 9.60887C6.8475 9.55673 6.56983 9.52941 6.28571 9.52941C3.91878 9.52941 2 11.4256 2 13.7647C2 16.1038 3.91878 18 6.28571 18L6.50001 18Z" fill="currentColor" opacity=".45"/><path d="M12 22C10.1144 22 9.17157 22 8.58579 21.4142C8 20.8284 8 19.8856 8 18C8 16.1144 8 15.1716 8.58579 14.5858C9.17157 14 10.1144 14 12 14C13.8856 14 14.8284 14 15.4142 14.5858C16 15.1716 16 16.1144 16 18C16 19.8856 16 20.8284 15.4142 21.4142C14.8284 22 13.8856 22 12 22ZM13.8047 18.9158L12.4714 20.2492C12.2111 20.5095 11.7889 20.5095 11.5286 20.2492L10.1953 18.9158C9.93491 18.6555 9.93491 18.2334 10.1953 17.973C10.4556 17.7127 10.8777 17.7127 11.1381 17.973L11.3333 18.1683V16.2222C11.3333 15.854 11.6318 15.5556 12 15.5556C12.3682 15.5556 12.6667 15.854 12.6667 16.2222V18.1683L12.8619 17.973C13.1223 17.7127 13.5444 17.7127 13.8047 17.973C14.0651 18.2334 14.0651 18.6555 13.8047 18.9158Z" fill-rule="evenodd" clip-rule="evenodd" fill="currentColor"/></symbol>
+<symbol id="i-inbox" viewBox="0 0 24 24"><path d="M2 12C2 7.28595 2 4.92893 3.46447 3.46447C4.92893 2 7.28595 2 12 2C16.714 2 19.0711 2 20.5355 3.46447C22 4.92893 22 7.28595 22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22C7.28595 22 4.92893 22 3.46447 20.5355C2 19.0711 2 16.714 2 12Z" fill="currentColor" opacity=".45"/><path d="M5.16016 13C6.06527 13 6.5182 12.9997 6.91602 13.1826C7.3138 13.3656 7.60834 13.7094 8.19727 14.3965L8.80273 15.1035C9.39166 15.7906 9.68627 16.1344 10.084 16.3174C10.4818 16.5003 10.9348 16.5 11.8398 16.5H12.1602C13.0651 16.5 13.5182 16.5002 13.916 16.3174C14.3138 16.1344 14.6084 15.7905 15.1973 15.1035L15.8027 14.3965C16.3918 13.7092 16.6871 13.3656 17.085 13.1826C17.4826 12.9999 17.9352 13 18.8398 13H22C21.9927 17.0548 21.893 19.1781 20.5361 20.5352C19.0716 21.9996 16.7142 22 12 22C7.28601 22 4.92932 21.9996 3.46484 20.5352C2.10779 19.1781 2.0073 17.055 2 13H5.16016Z" fill="currentColor"/><path d="M12.75 8.98926L14.7695 6.96973C15.0624 6.67687 15.5372 6.67693 15.8301 6.96973C16.123 7.26262 16.123 7.73738 15.8301 8.03027L12.5303 11.3301C12.3896 11.4707 12.1989 11.5498 12 11.5498C11.8012 11.5498 11.6103 11.4707 11.4697 11.3301L8.16992 8.03027C7.87706 7.73741 7.87713 7.26263 8.16992 6.96973C8.46282 6.67683 8.93758 6.67683 9.23047 6.96973L11.25 8.98926V2H12.75V8.98926Z" fill="currentColor"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M3.37752 5.08241C3 5.62028 3 7.21907 3 10.4167V11.9914C3 17.6294 7.23896 20.3655 9.89856 21.5273C10.62 21.8424 10.9807 22 12 22C13.0193 22 13.38 21.8424 14.1014 21.5273C16.761 20.3655 21 17.6294 21 11.9914V10.4167C21 7.21907 21 5.62028 20.6225 5.08241C20.245 4.54454 18.7417 4.02996 15.7351 3.00079L15.1623 2.80472C13.595 2.26824 12.8114 2 12 2C11.1886 2 10.405 2.26824 8.83772 2.80472L8.26491 3.00079C5.25832 4.02996 3.75503 4.54454 3.37752 5.08241Z" fill="currentColor" opacity=".45"/><path d="M15.0595 10.4995C15.3353 10.1905 15.3085 9.71643 14.9995 9.44055C14.6905 9.16468 14.2164 9.19152 13.9406 9.5005L10.9286 12.8739L10.0595 11.9005C9.78359 11.5915 9.30947 11.5647 9.0005 11.8406C8.69152 12.1164 8.66468 12.5905 8.94055 12.8995L10.3691 14.4995C10.5114 14.6589 10.7149 14.75 10.9286 14.75C11.1422 14.75 11.3457 14.6589 11.488 14.4995L15.0595 10.4995Z" fill="currentColor"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><path d="M22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12Z" fill="currentColor" opacity=".45"/><path d="M16.807 19.0112C15.4398 19.9504 13.7841 20.5 12 20.5C10.2159 20.5 8.56023 19.9503 7.193 19.0111C6.58915 18.5963 6.33109 17.8062 6.68219 17.1632C7.41001 15.8302 8.90973 15 12 15C15.0903 15 16.59 15.8303 17.3178 17.1632C17.6689 17.8062 17.4108 18.5964 16.807 19.0112Z" fill="currentColor"/><path d="M12 12C13.6569 12 15 10.6569 15 9C15 7.34315 13.6569 6 12 6C10.3432 6 9.00004 7.34315 9.00004 9C9.00004 10.6569 10.3432 12 12 12Z" fill="currentColor"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M11.5956 22.0001H12.4044C15.1871 22.0001 16.5785 22.0001 17.4831 21.1142C18.3878 20.2283 18.4803 18.7751 18.6654 15.8686L18.9321 11.6807C19.0326 10.1037 19.0828 9.31524 18.6289 8.81558C18.1751 8.31592 17.4087 8.31592 15.876 8.31592H8.12405C6.59127 8.31592 5.82488 8.31592 5.37105 8.81558C4.91722 9.31524 4.96744 10.1037 5.06788 11.6807L5.33459 15.8686C5.5197 18.7751 5.61225 20.2283 6.51689 21.1142C7.42153 22.0001 8.81289 22.0001 11.5956 22.0001Z" fill="currentColor" opacity=".45"/><path d="M9.42578 11.4814C9.83777 11.4383 10.2049 11.7548 10.2461 12.1885L10.7461 17.4521C10.7871 17.8858 10.4862 18.2721 10.0742 18.3154C9.66223 18.3586 9.29511 18.0421 9.25391 17.6084L8.75391 12.3457C8.71269 11.9119 9.01362 11.5248 9.42578 11.4814Z" fill="currentColor"/><path d="M14.5742 11.4814C14.9864 11.5248 15.2873 11.9119 15.2461 12.3457L14.7461 17.6084C14.7049 18.0421 14.3378 18.3586 13.9258 18.3154C13.5138 18.2721 13.2129 17.8858 13.2539 17.4521L13.7539 12.1885C13.7951 11.7548 14.1623 11.4383 14.5742 11.4814Z" fill="currentColor"/><path d="M12 2C12.9919 2 13.8928 2.38831 14.5498 3.0166C15.3846 3.81496 15.4759 4.96836 15.4824 5.80957H20.2705C20.6733 5.80969 20.9998 6.1292 21 6.52344C21 6.91785 20.6734 7.23816 20.2705 7.23828H3.72949C3.32658 7.23816 3 6.91785 3 6.52344C3.00021 6.1292 3.32671 5.80969 3.72949 5.80957H8.51758C8.52408 4.96836 8.61542 3.81496 9.4502 3.0166C10.1072 2.38831 11.0081 2 12 2Z" fill="currentColor"/></symbol>
+<symbol id="i-transfer" viewBox="0 0 24 24"><path d="M20.5355 20.5355C22 19.0711 22 16.714 22 12C22 7.28595 22 4.92893 20.5355 3.46447C19.0711 2 16.714 2 12 2C7.28595 2 4.92893 2 3.46447 3.46447C2 4.92893 2 7.28595 2 12C2 16.714 2 19.0711 3.46447 20.5355C4.92893 22 7.28595 22 12 22C16.714 22 19.0711 22 20.5355 20.5355Z" fill="currentColor" opacity=".45"/><path d="M7.00003 10.75C6.6874 10.75 6.40756 10.5561 6.29779 10.2634C6.18801 9.97062 6.27134 9.64051 6.50688 9.43494L9.94438 6.43494C10.2565 6.16258 10.7302 6.19478 11.0026 6.50686C11.275 6.81894 11.2428 7.29272 10.9307 7.56508L9.00003 9.25001L17 9.25001C17.4142 9.25001 17.75 9.58579 17.75 10C17.75 10.4142 17.4142 10.75 17 10.75L7.00003 10.75Z" fill="currentColor"/><path d="M13.0694 16.4349C12.7573 16.7073 12.7251 17.1811 12.9975 17.4932C13.2698 17.8052 13.7436 17.8374 14.0557 17.5651L17.4932 14.5651C17.7287 14.3595 17.8121 14.0294 17.7023 13.7367C17.5925 13.4439 17.3127 13.25 17 13.25L7.00003 13.25C6.58582 13.25 6.25003 13.5858 6.25003 14C6.25003 14.4142 6.58582 14.75 7.00003 14.75H15L13.0694 16.4349Z" fill="currentColor"/></symbol>
+</svg>
 <main>
-  <div class="row">
+  <div class="row enter">
+    <div class="tile logo"><svg class="i"><use href="#i-transfer"/></svg></div>
     <div class="grow">
       <h1>فرست</h1>
       <div class="muted" id="me">در حال اتصال…</div>
     </div>
-    <button id="openSettings" aria-expanded="false">تنظیمات</button>
-    <button id="openDir">پوشهٔ دریافتی‌ها</button>
-    <button id="quit">خروج</button>
+    <button class="icon" id="openDir" title="پوشهٔ دریافتی‌ها" aria-label="پوشهٔ دریافتی‌ها"><svg class="i"><use href="#i-folder"/></svg></button>
+    <button class="icon" id="openSettings" title="تنظیمات" aria-label="تنظیمات" aria-expanded="false"><svg class="i"><use href="#i-settings"/></svg></button>
+    <button class="icon" id="quit" title="خروج" aria-label="خروج"><svg class="i"><use href="#i-quit"/></svg></button>
   </div>
 
-  <div class="card ask" id="update" hidden style="margin-top:14px">
+  <div class="card" id="update" hidden>
     <div class="row">
+      <div class="tile"><svg class="i"><use href="#i-update"/></svg></div>
       <div class="grow" id="updateText"></div>
       <button class="main" id="install">نصب به‌روزرسانی</button>
     </div>
   </div>
 
-  <div class="card" id="settings" hidden style="margin-top:14px">
-    <label for="nick">نام مستعار (دیگران شما را با این نام می‌بینند)</label>
-    <div class="row">
-      <input type="text" id="nick" class="grow" maxlength="30" dir="auto">
-      <button class="main" id="saveNick">ذخیره</button>
-    </div>
-    <div style="margin-top:12px">پوشهٔ دریافت</div>
-    <div class="row">
-      <div class="grow muted path"><bdi id="dir" dir="ltr"></bdi></div>
-      <button id="chooseDir">تغییر پوشه</button>
-    </div>
-    <label class="row" style="margin-top:12px"><input type="checkbox" id="auto"> <span class="grow">به‌روزرسانی خودکار (وقتی دستگاهی وصل نیست)</span></label>
-    <div class="row" style="margin-top:8px">
-      <div class="grow muted" id="ver"></div>
-      <button id="check">بررسی به‌روزرسانی</button>
-    </div>
-    <div class="muted" id="setMsg"></div>
-  </div>
-
-  <div id="requests"></div>
-
   <div class="row head">
     <h2 class="grow">دستگاه‌های اطراف</h2>
-    <span class="spin" id="spin" hidden></span>
-    <button id="scan">جستجوی دوباره</button>
+    <button id="scan"><svg class="i"><use href="#i-refresh"/></svg><span>جستجو</span></button>
   </div>
   <div id="peers"></div>
 
-  <div class="head"><h2>ارسال فایل</h2></div>
-  <div class="drop" id="drop">
-    <div>فایل‌ها را اینجا بکشید</div>
-    <div class="row" style="justify-content:center;margin-top:8px">
-      <button id="pickFiles">انتخاب فایل</button>
-      <button id="pickDir">انتخاب پوشه</button>
+  <div class="row head"><h2>ارسال فایل</h2></div>
+  <div class="drop enter" id="drop">
+    <svg class="border" aria-hidden="true"><rect/></svg>
+    <div class="tile"><svg class="i"><use href="#i-upload"/></svg></div>
+    <div class="title">فایل یا پوشه را اینجا رها کنید</div>
+    <div class="row" style="justify-content:center;margin-top:12px">
+      <button id="pickFiles"><svg class="i"><use href="#i-file"/></svg>انتخاب فایل</button>
+      <button id="pickDir"><svg class="i"><use href="#i-folderadd"/></svg>انتخاب پوشه</button>
     </div>
     <input type="file" id="files" multiple hidden>
     <input type="file" id="folder" webkitdirectory hidden>
   </div>
-  <div class="row" style="margin-top:10px">
+  <div class="chips" id="chips"></div>
+  <div class="row" style="margin-top:12px">
     <div class="grow muted" id="picked">هنوز فایلی انتخاب نشده</div>
-    <button id="clear">پاک کردن</button>
-    <button class="main" id="send" disabled>ارسال</button>
+    <button id="clear" hidden><svg class="i"><use href="#i-trash"/></svg>پاک کردن</button>
+    <button class="main" id="send" disabled><svg class="i"><use href="#i-send"/></svg>ارسال</button>
   </div>
 
-  <div class="head" id="trTitle" hidden><h2>انتقال‌ها</h2></div>
+  <div class="row head" id="trTitle" hidden><h2>انتقال‌ها</h2></div>
   <div id="sends"></div>
   <div id="incoming"></div>
 </main>
+
+<div class="veil" id="settings" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="تنظیمات">
+    <div class="row">
+      <div class="tile"><svg class="i"><use href="#i-user"/></svg></div>
+      <h1 class="grow">تنظیمات</h1>
+      <button class="icon" id="closeSettings" aria-label="بستن"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="field">
+      <label for="nick">نام مستعار <span class="muted">(دیگران شما را با این نام می‌بینند)</span></label>
+      <div class="row" style="margin-top:6px">
+        <input type="text" id="nick" class="grow" maxlength="30" dir="auto">
+        <button class="main" id="saveNick">ذخیره</button>
+      </div>
+    </div>
+    <div class="field">
+      <div>پوشهٔ دریافت</div>
+      <div class="row">
+        <div class="grow muted path"><bdi id="dir" dir="ltr"></bdi></div>
+        <button id="chooseDir"><svg class="i"><use href="#i-folderadd"/></svg>تغییر</button>
+      </div>
+    </div>
+    <div class="field">
+      <label class="row"><span class="grow">به‌روزرسانی خودکار<br><span class="muted">وقتی دستگاهی وصل نیست</span></span><input type="checkbox" id="auto" class="switch"></label>
+      <div class="row" style="margin-top:10px">
+        <div class="grow muted" id="ver"></div>
+        <button id="check"><svg class="i"><use href="#i-update"/></svg>بررسی</button>
+      </div>
+    </div>
+    <div class="muted" id="setMsg" role="status"></div>
+    <div class="field muted">آیکن‌ها: <bdi>Solar</bdi> از <bdi>480 Design</bdi> (<bdi>CC BY 4.0</bdi>)</div>
+  </div>
+</div>
+
+<div class="veil ask" id="requests" hidden></div>
+
 <script>
 const $ = id => document.getElementById(id);
 if (location.hash.length > 1) { sessionStorage.token = location.hash.slice(1); history.replaceState(null, "", "/"); }
 const token = sessionStorage.token || "";
 const api = (path, opt = {}) => fetch(path, { ...opt, headers: { "X-Token": token, ...(opt.headers || {}) } });
+const post = path => api(path, { method: "POST" });
 
 let picked = [], selected = null, peers = [], sending = 0, stopped = false, state = {};
 const connecting = {}; // computer id -> { code, abort }
@@ -127,18 +264,69 @@ function el(tag, cls, ...kids) {
   return e;
 }
 const name = s => el("bdi", "", s);
+function icon(id) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg"), use = document.createElementNS(ns, "use");
+  svg.setAttribute("class", "i");
+  use.setAttribute("href", "#i-" + id);
+  svg.append(use);
+  return svg;
+}
+const tile = id => el("div", "tile", icon(id));
+function button(text, iconID, cls, onclick) {
+  const b = el("button", cls, ...(iconID ? [icon(iconID)] : []), text);
+  b.onclick = e => { e.stopPropagation(); onclick(); };
+  return b;
+}
 function size(n) {
   const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0;
   while (n >= 1024 && i < 4) { n /= 1024; i++; }
-  return (i ? n.toFixed(1) : n) + " " + u[i];
+  return (i ? n.toFixed(1) : Math.round(n)) + " " + u[i];
 }
 const sum = files => files.reduce((a, f) => a + f.size, 0);
 
+// A transfer card is built once and then updated, so its bar moves smoothly.
+function transferCard(title, iconID, extra) {
+  const fill = el("i"), pct = el("span", "percent"), status = el("div", "grow muted"), badge = tile(iconID);
+  const top = el("div", "row", badge, el("div", "grow title", ...title), pct);
+  if (extra) top.append(extra);
+  const card = el("div", "card enter", top, el("div", "bar", fill), el("div", "row", status));
+  let last = { time: 0, bytes: 0 }, speed = 0;
+  return {
+    card,
+    progress(done, total, note) {
+      const p = total ? Math.min(100, 100 * done / total) : 0;
+      fill.style.width = p + "%";
+      pct.textContent = Math.floor(p) + "%";
+      const now = performance.now();
+      if (now - last.time > 700) {
+        if (last.time) speed = (done - last.bytes) * 1000 / (now - last.time);
+        last = { time: now, bytes: done };
+      }
+      status.replaceChildren(name(size(done) + " / " + size(total) + (speed > 0 ? "  ·  " + size(speed) + "/s" : "")), note ? " · " : "", note ? name(note) : "");
+    },
+    end(ok, text) {
+      if (ok) { fill.style.width = "100%"; pct.textContent = "100%"; }
+      card.classList.add(ok ? "done" : "failed");
+      badge.replaceChildren(icon(ok ? "ok" : "bad"));
+      status.className = "grow " + (ok ? "ok" : "bad");
+      status.textContent = text;
+    },
+  };
+}
+
 function renderPicked() {
   $("picked").replaceChildren(picked.length
-    ? el("span", "", picked.length + " فایل · ", name(size(sum(picked.map(p => p.file)))), " · ", name(picked.slice(0, 3).map(p => p.name).join("، ")), picked.length > 3 ? " …" : "")
+    ? el("span", "", picked.length + " فایل · ", name(size(sum(picked.map(p => p.file)))))
     : "هنوز فایلی انتخاب نشده");
   $("send").disabled = !picked.length || !peers.some(p => p.id === selected && p.connected);
+  $("clear").hidden = !picked.length;
+  const key = picked.length + ":" + picked.slice(0, 6).map(p => p.name).join("/");
+  if ($("chips").dataset.key === key) return;
+  $("chips").dataset.key = key;
+  const chips = picked.slice(0, 6).map(p => el("span", "chip", icon("file"), name(p.name)));
+  if (picked.length > 6) chips.push(el("span", "chip", "+" + (picked.length - 6)));
+  $("chips").replaceChildren(...chips);
 }
 
 function addFiles(list) {
@@ -182,24 +370,25 @@ $("send").onclick = async () => {
   if (!peer?.connected || !picked.length) return;
   const files = picked; picked = []; renderPicked();
 
-  const status = el("div", "muted", "در حال شروع…");
-  const bar = el("progress"); bar.max = sum(files.map(p => p.file)) || 1; bar.value = 0;
-  const cancel = el("button", "", "لغو");
-  $("sends").prepend(el("div", "card", el("div", "row", el("div", "grow", "ارسال " + files.length + " فایل به ", name(peer.name)), cancel), bar, status));
-  $("trTitle").hidden = false;
-
   const abort = new AbortController();
   let xhr = null;
-  cancel.onclick = () => { abort.abort(); xhr?.abort(); };
+  const cancel = button("لغو", "", "", () => { abort.abort(); xhr?.abort(); });
+  const view = transferCard(["ارسال " + files.length + " فایل به ", name(peer.name)], "send", cancel);
+  const total = sum(files.map(p => p.file));
+  view.progress(0, total);
+  $("sends").prepend(view.card);
+  $("trTitle").hidden = false;
+  view.card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+
   sending++;
-  const finish = (text, cls) => { sending--; status.textContent = text; status.className = cls; cancel.remove(); };
+  const finish = (ok, text) => { sending--; view.end(ok, text); cancel.remove(); };
 
   try {
     const res = await api("/api/offer", { method: "POST", signal: abort.signal,
       body: JSON.stringify({ peer: peer.id, files: files.map(p => ({ name: p.name, size: p.file.size })) }) });
     if (!res.ok) {
       const why = { 401: "اتصال قطع شده است؛ دوباره وصل شوید", 400: "نام یا تعداد فایل‌ها پذیرفته نشد" };
-      return finish(why[res.status] || "اتصال به کامپیوتر مقصد ممکن نشد (فایروال را بررسی کنید)", "bad");
+      return finish(false, why[res.status] || "اتصال به کامپیوتر مقصد ممکن نشد (فایروال را بررسی کنید)");
     }
     const { id } = await res.json();
     let before = 0;
@@ -209,20 +398,16 @@ $("send").onclick = async () => {
         xhr = new XMLHttpRequest();
         xhr.open("POST", "/api/send?id=" + id + "&index=" + i);
         xhr.setRequestHeader("X-Token", token);
-        xhr.upload.onprogress = e => {
-          bar.value = before + e.loaded;
-          status.textContent = Math.floor(100 * bar.value / bar.max) + "٪ · " + files[i].name;
-        };
+        xhr.upload.onprogress = e => view.progress(before + e.loaded, total, files[i].name);
         xhr.onload = () => xhr.status === 200 ? ok() : no();
         xhr.onerror = xhr.onabort = () => no();
         xhr.send(files[i].file);
       });
       before += files[i].file.size;
     }
-    bar.value = bar.max;
-    finish("ارسال شد ✓", "ok");
+    finish(true, "ارسال شد");
   } catch {
-    finish(abort.signal.aborted ? "لغو شد" : "ارسال ناموفق بود", "bad");
+    finish(false, abort.signal.aborted ? "لغو شد" : "ارسال ناموفق بود");
   }
 };
 
@@ -230,7 +415,6 @@ addEventListener("beforeunload", e => { if (sending) e.preventDefault(); });
 // Lets the Windows version quit soon after its window is closed.
 addEventListener("pagehide", () => api("/api/bye", { method: "POST", keepalive: true }));
 
-const post = path => api(path, { method: "POST" });
 $("scan").onclick = () => post("/api/scan").then(() => poll.now());
 
 async function connect(p) {
@@ -250,43 +434,51 @@ async function connect(p) {
   poll.now();
 }
 
+const shownPeers = new Set();
 function peerCard(p) {
   const os = { windows: "ویندوز", darwin: "مک" }[p.os] || p.os;
   const wait = connecting[p.id];
-  const info = el("div", "grow", el("div", "", name(p.name)));
-  const card = el("div", "card peer row", el("div", "avatar", [...p.name][0] || "?"), info);
-  const button = (text, cls, onclick) => {
-    const b = el("button", cls, text);
-    b.onclick = e => { e.stopPropagation(); onclick(); };
-    card.append(b);
-  };
+  const info = el("div", "grow", el("div", "title", name(p.name)));
+  const card = el("div", "card peer row", tile(p.os === "darwin" ? "laptop" : "monitor"), info);
+  if (!shownPeers.has(p.id)) { shownPeers.add(p.id); card.classList.add("enter"); }
   if (p.connected) {
-    info.append(el("div", "muted ok", os + " · متصل" + (p.id === selected ? " · مقصد ارسال" : "")));
+    info.append(el("div", "muted ok", el("span", "live"), os + " · متصل" + (p.id === selected ? " · مقصد ارسال" : "")));
     card.classList.add("on");
     if (p.id === selected) card.classList.add("sel");
     card.tabIndex = 0;
     card.onclick = () => { selected = p.id; poll.now(); };
     card.onkeydown = e => { if (e.key === "Enter") card.onclick(); };
-    button("قطع اتصال", "", () => post("/api/disconnect?peer=" + p.id).then(() => poll.now()));
+    card.append(button("قطع", "close", "", () => post("/api/disconnect?peer=" + p.id).then(() => poll.now())));
   } else if (wait) {
-    info.append(el("div", "muted", "در دستگاه مقابل «قبول» را بزنید. کد: ", name(wait.code)));
-    button("لغو", "", () => wait.abort.abort());
+    card.classList.add("waiting");
+    info.append(el("div", "muted", "در دستگاه مقابل «قبول» را بزنید · کد ", name(wait.code)));
+    card.append(button("لغو", "", "", () => wait.abort.abort()));
   } else {
     info.append(el("div", "muted", os));
     if (errors[p.id]) info.append(el("div", "muted bad", errors[p.id]));
-    button("اتصال", "main", () => connect(p));
+    card.append(button("اتصال", "link", "main", () => connect(p)));
   }
   return card;
 }
 
+function radarCard(scanning) {
+  return el("div", "card radar enter" + (scanning ? "" : " still"),
+    el("div", "rings", el("i"), el("i"), el("i"), tile("radar")),
+    el("div", "title", scanning ? "در حال جستجوی شبکه…" : "دستگاهی پیدا نشد"),
+    el("div", "muted", "برنامه را روی کامپیوتر دیگر هم باز کنید."));
+}
+
 const say = (text, cls = "") => { $("setMsg").textContent = text; $("setMsg").className = "muted " + cls; };
 const save = body => api("/api/settings", { method: "POST", body: JSON.stringify(body) });
-$("openSettings").onclick = () => {
-  const show = $("settings").hidden;
+function showSettings(show) {
   $("settings").hidden = !show;
   $("openSettings").setAttribute("aria-expanded", show);
   if (show) { $("nick").value = state.name || ""; say(""); }
-};
+}
+$("openSettings").onclick = () => showSettings(true);
+$("closeSettings").onclick = () => showSettings(false);
+$("settings").onclick = e => { if (e.target === $("settings")) showSettings(false); };
+addEventListener("keydown", e => { if (e.key === "Escape") showSettings(false); });
 $("saveNick").onclick = async () => {
   const res = await save({ name: $("nick").value });
   say(res.ok ? "ذخیره شد ✓" : "این نام قابل استفاده نیست", res.ok ? "ok" : "bad");
@@ -328,20 +520,42 @@ function renderSettings(s) {
   if (u.status === "restarting") setTimeout(() => window.close(), 1000);
 }
 
-$("openDir").onclick = () => api("/api/open", { method: "POST" });
+$("openDir").onclick = () => post("/api/open");
 $("quit").onclick = async () => {
-  await api("/api/quit", { method: "POST" });
+  await post("/api/quit");
   stopped = true;
-  document.querySelector("main").replaceChildren("برنامه بسته شد. می‌توانید این پنجره را ببندید.");
+  for (const v of document.querySelectorAll(".veil")) v.hidden = true;
+  document.querySelector("main").replaceChildren(el("div", "bye", el("div", "", tile("ok"), el("p", "", "برنامه بسته شد. می‌توانید این پنجره را ببندید."))));
 };
 
-// Cards are rebuilt only when their data changes, so buttons stay clickable.
+// Lists are rebuilt only when their data changes, so buttons stay clickable.
 const last = {};
 function render(id, data, build) {
   const key = JSON.stringify(data);
   if (last[id] === key) return;
   last[id] = key;
   $(id).replaceChildren(...build());
+}
+
+const receives = new Map(); // transfer id -> { view, status }
+function renderIncoming(list) {
+  for (const t of list) {
+    let r = receives.get(t.id);
+    if (!r) {
+      r = { view: transferCard(["دریافت از ", name(t.from)], "inbox"), status: "" };
+      receives.set(t.id, r);
+      $("incoming").prepend(r.view.card);
+    }
+    if (r.status === "done") continue;
+    if (t.status === "active") {
+      r.view.card.classList.remove("failed");
+      r.view.progress(t.done, t.total, t.saved + " از " + t.count + " فایل");
+    } else if (r.status !== t.status) {
+      r.view.end(t.status === "done", t.status === "done" ? "دریافت شد · " + t.count + " فایل" : "دریافت ناتمام ماند");
+    }
+    r.status = t.status;
+  }
+  if (list.length) $("trTitle").hidden = false;
 }
 
 async function poll() {
@@ -352,33 +566,29 @@ async function poll() {
     const s = await res.json();
     state = s;
     renderSettings(s);
-    $("me").replaceChildren("این دستگاه با نام ", name(s.name), " دیده می‌شود");
+    $("me").replaceChildren(el("span", "live"), "دیده می‌شوید با نام ", name(s.name));
     peers = s.peers;
     const linked = peers.filter(p => p.connected);
     if (!linked.some(p => p.id === selected)) selected = linked[0]?.id || null;
-    $("spin").hidden = !s.scanning;
+    $("scan").classList.toggle("busy", s.scanning);
     $("scan").disabled = s.scanning;
-    render("peers", [peers.map(p => [p.id, p.name, p.os, p.connected]), selected, Object.entries(connecting).map(([k, v]) => [k, v.code]), errors, s.scanning],
-      () => peers.length ? peers.map(peerCard) : [el("div", "card muted", s.scanning ? "در حال جستجوی شبکه…" : "دستگاهی پیدا نشد. برنامه را روی کامپیوتر دیگر هم اجرا کنید و «جستجوی دوباره» را بزنید.")]);
+    render("peers", [peers.map(p => [p.id, p.name, p.os, p.connected]), selected, Object.entries(connecting).map(([k, v]) => [k, v.code]), errors, peers.length ? 0 : s.scanning],
+      () => peers.length ? peers.map(peerCard) : [radarCard(s.scanning)]);
     renderPicked();
 
+    $("requests").hidden = !s.requests.length;
     render("requests", s.requests.map(q => q.id), () => s.requests.map(q => {
-      const yes = el("button", "main", "قبول"), no = el("button", "", "رد");
       const reply = v => post("/api/answer?id=" + q.id + "&accept=" + v).then(() => poll.now());
-      yes.onclick = () => reply(1); no.onclick = () => reply(0);
-      return el("div", "card ask",
-        el("div", "row", el("div", "grow", name(q.from), " می‌خواهد وصل شود"), yes, no),
-        el("div", "row", el("span", "muted", "کد دو دستگاه باید یکی باشد:"), el("span", "code", q.code)),
-        el("div", "muted", "بعد از قبول، این دستگاه می‌تواند بدون پرسیدن فایل بفرستد."));
+      return el("div", "sheet", tile("shield"),
+        el("div", "title", name(q.from), " می‌خواهد وصل شود"),
+        el("div", "muted", "کد روی هر دو دستگاه باید یکی باشد"),
+        el("div", "code", ...[...q.code].map(c => el("b", "", c))),
+        el("div", "muted", "بعد از قبول، این دستگاه می‌تواند بدون پرسیدن فایل بفرستد."),
+        el("div", "actions", button("رد", "", "", () => reply(0)), button("قبول", "ok", "main", () => reply(1))));
     }));
     document.title = s.requests.length ? "● درخواست اتصال — فرست" : "فرست — انتقال فایل در شبکه";
 
-    render("incoming", s.incoming, () => s.incoming.map(t => {
-      const bar = el("progress"); bar.max = t.total || 1; bar.value = t.status === "done" ? bar.max : t.done;
-      const state = { active: ["در حال دریافت…", "muted"], done: ["دریافت شد ✓", "ok"], failed: ["دریافت ناتمام ماند", "bad"] }[t.status];
-      return el("div", "card", el("div", "", "دریافت از ", name(t.from), " · " + t.saved + " از " + t.count + " فایل"), bar, el("div", state[1], state[0]));
-    }));
-    if (s.incoming.length) $("trTitle").hidden = false;
+    renderIncoming(s.incoming);
   } catch {
     $("me").textContent = "برنامه در حال اجرا نیست.";
   }

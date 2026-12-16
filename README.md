@@ -60,3 +60,5 @@ go test ./... && ./build-mac.sh
 ## مجوز
 
 کد با مجوز [MIT](LICENSE) منتشر شده است. فونت وزیرمتن مجوز جداگانهٔ خودش (SIL OFL 1.1) را دارد.
+
+**آیکن‌ها:** [Solar Icons](https://www.figma.com/community/file/1166831539721848736) از 480 Design با مجوز [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (استخراج‌شده از `@solar-icons/react`).
