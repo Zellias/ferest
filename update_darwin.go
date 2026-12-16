@@ -16,6 +16,8 @@ func run(name string, args ...string) error {
 	return nil
 }
 
+const quitAfterUpdate = true
+
 // replaceSelf swaps the running Ferest.app for the one inside the disk image.
 func replaceSelf(dmg string) (func() error, error) {
 	exe, err := os.Executable()

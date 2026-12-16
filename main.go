@@ -199,33 +199,30 @@ func onLAN(ip net.IP, nets []*net.IPNet) bool {
 	return len(nets) == 0 || slices.ContainsFunc(nets, func(n *net.IPNet) bool { return n.Contains(ip) })
 }
 
-// localNets lists the real local networks; VPN tunnels (point-to-point) are left out.
-func localNets() []*net.IPNet {
-	var out []*net.IPNet
-	ifaces, _ := net.Interfaces()
-	for _, i := range ifaces {
-		if i.Flags&net.FlagUp == 0 || i.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 {
-			continue
-		}
-		addrs, _ := i.Addrs()
-		for _, ad := range addrs {
-			if n, ok := ad.(*net.IPNet); ok && n.IP.To4() != nil && !n.IP.IsLinkLocalUnicast() {
-				out = append(out, n)
-			}
-		}
+// lan is one network card and its IPv4 networks.
+type lan struct {
+	ifi  *net.Interface // nil when the system does not let us name it
+	nets []*net.IPNet
+}
+
+func localNets() (out []*net.IPNet) {
+	for _, l := range lans() {
+		out = append(out, l.nets...)
 	}
-	return out
+	return
 }
 
 func (a *App) discover() {
 	group := &net.UDPAddr{IP: net.ParseIP(multicastIP), Port: discoveryPort}
-	ifaces, _ := net.Interfaces()
 	var conns []*net.UDPConn
-	for _, i := range ifaces {
-		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagMulticast == 0 || i.Flags&net.FlagPointToPoint != 0 {
-			continue
+	for _, l := range lans() {
+		if c, err := net.ListenMulticastUDP("udp4", l.ifi, group); err == nil {
+			conns = append(conns, c)
 		}
-		if c, err := net.ListenMulticastUDP("udp4", &i, group); err == nil {
+	}
+	// No network yet, or no multicast: broadcasts can still be heard.
+	if len(conns) == 0 {
+		if c, err := net.ListenUDP("udp4", &net.UDPAddr{Port: discoveryPort}); err == nil {
 			conns = append(conns, c)
 		}
 	}
@@ -316,24 +313,16 @@ func (a *App) refresh() {
 func scanTargets() []string {
 	var out []string
 	seen := map[string]bool{}
-	ifaces, _ := net.Interfaces()
-	for _, i := range ifaces {
-		if i.Flags&net.FlagUp == 0 || i.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 {
+	for _, n := range localNets() {
+		if !n.IP.IsPrivate() {
 			continue
 		}
-		addrs, _ := i.Addrs()
-		for _, ad := range addrs {
-			n, ok := ad.(*net.IPNet)
-			if !ok || n.IP.To4() == nil || !n.IP.IsPrivate() {
-				continue
-			}
-			own := n.IP.To4()
-			for h := 1; h < 255; h++ {
-				ip := net.IPv4(own[0], own[1], own[2], byte(h)).String()
-				if ip != own.String() && !seen[ip] {
-					seen[ip] = true
-					out = append(out, ip)
-				}
+		own := n.IP.To4()
+		for h := 1; h < 255; h++ {
+			ip := net.IPv4(own[0], own[1], own[2], byte(h)).String()
+			if ip != own.String() && !seen[ip] {
+				seen[ip] = true
+				out = append(out, ip)
 			}
 		}
 	}
@@ -781,7 +770,7 @@ func (a *App) apiState(w http.ResponseWriter, r *http.Request) {
 	slices.SortFunc(in, func(x, y *Incoming) int { return strings.Compare(x.ID, y.ID) })
 	cfg := a.settings()
 	writeJSON(w, map[string]any{"name": cfg.Name, "dir": cfg.Dir, "autoUpdate": cfg.AutoUpdate,
-		"version": version, "update": a.update, "canChooseFolder": a.pickFolder != nil,
+		"version": version, "platform": runtime.GOOS, "update": a.update, "canChooseFolder": a.pickFolder != nil,
 		"peers": peers, "requests": requests, "scanning": a.scanning, "incoming": in})
 }
 
@@ -990,6 +979,9 @@ func (a *App) apiChooseFolder(w http.ResponseWriter, r *http.Request) {
 func openPath(target string) {
 	var cmd *exec.Cmd
 	switch {
+	case runtime.GOOS == "android":
+		fmt.Println("OPEN") // the Java app shows the Downloads folder
+		return
 	case runtime.GOOS == "darwin":
 		cmd = exec.Command("open", target)
 	case runtime.GOOS == "windows" && strings.HasPrefix(target, "http"):
@@ -1016,8 +1008,17 @@ func listen(host string, port int) (net.Listener, error) {
 func main() {
 	host, _ := os.Hostname()
 	home, _ := os.UserHomeDir()
-	name := flag.String("name", strings.TrimSuffix(host, ".local"), "name shown to other computers")
-	dir := flag.String("dir", filepath.Join(home, "Downloads", "Ferest"), "folder for received files")
+	defaultName := strings.TrimSuffix(host, ".local")
+	defaultDir := filepath.Join(home, "Downloads", "Ferest")
+	// The Android app passes the phone's model and Downloads folder this way.
+	if v := os.Getenv("FEREST_NAME"); v != "" {
+		defaultName = v
+	}
+	if v := os.Getenv("FEREST_DIR"); v != "" {
+		defaultDir = v
+	}
+	name := flag.String("name", defaultName, "name shown to other computers")
+	dir := flag.String("dir", defaultDir, "folder for received files")
 	noBrowser := flag.Bool("no-browser", false, "run without a window and print the page address")
 	updated := flag.Bool("updated", false, "set when restarting after an update")
 	flag.Parse()

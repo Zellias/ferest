@@ -6,6 +6,8 @@ import (
 	"os/exec"
 )
 
+const quitAfterUpdate = true
+
 // replaceSelf swaps Ferest.exe: Windows allows renaming a running program, not overwriting it.
 func replaceSelf(file string) (func() error, error) {
 	exe, err := os.Executable()

@@ -43,6 +43,9 @@ type Update struct {
 }
 
 func assetName() string {
+	if runtime.GOOS == "android" {
+		return "Ferest-Android.apk"
+	}
 	if runtime.GOOS == "darwin" {
 		return "Ferest-Mac.dmg"
 	}
@@ -183,7 +186,11 @@ func (a *App) installUpdate() {
 		a.setUpdate(func(u *Update) { u.Status = "restarting" })
 		time.Sleep(2 * time.Second) // let the window show it
 		if err = restart(); err == nil {
-			os.Exit(0)
+			if quitAfterUpdate {
+				os.Exit(0)
+			}
+			a.setUpdate(func(u *Update) { u.Status = "available" })
+			return
 		}
 	}
 	log.Println("update:", err)

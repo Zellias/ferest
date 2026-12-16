@@ -1,6 +1,6 @@
-# فرست — انتقال فایل در شبکهٔ محلی (ویندوز و مک)
+# فرست — انتقال فایل در شبکهٔ محلی (ویندوز، مک و اندروید)
 
-**Ferest**: send files and folders between Windows and macOS computers on the same network. No account, no IP addresses, no internet needed for transfers (only to check for updates): discover, connect with a matching code, and drag files. Download from [Releases](https://github.com/Zellias/ferest/releases/latest).
+**Ferest**: send files and folders between Windows, macOS and Android devices on the same network. No account, no IP addresses, no internet needed for transfers (only to check for updates): discover, connect with a matching code, and drag files. Download from [Releases](https://github.com/Zellias/ferest/releases/latest).
 
 انتقال بدون اینترنت و بدون حساب کاربری. فایل مستقیم از یک کامپیوتر به دیگری می‌رود.
 
@@ -11,6 +11,11 @@
 **ویندوز (۱۰ و ۱۱):** `Ferest.exe` را اجرا کنید (نصب ندارد). پنجرهٔ برنامه با Edge ساخته می‌شود و با بستن آن برنامه خارج می‌شود.
 - اگر SmartScreen هشدار داد: More info و بعد Run anyway.
 - وقتی فایروال پرسید، دسترسی را برای **Private networks** مجاز کنید.
+
+**اندروید (۱۱ به بالا، گوشی‌های ۶۴ بیتی):** `Ferest-Android.apk` را دانلود و نصب کنید (اجازهٔ «نصب از این منبع» لازم است).
+- گوشی باید به همان Wi-Fi وصل باشد (یا بقیه به هات‌اسپات آن).
+- فایل‌ها در `Download/Ferest` ذخیره می‌شوند. ارسال پوشه و تغییر پوشهٔ دریافت در اندروید نیست.
+- به‌روزرسانی در برنامه دانلود می‌شود و اندروید برای نصب از شما تأیید می‌گیرد.
 
 **مک (۱۳ به بالا، Intel و Apple Silicon):** `Ferest-Mac.dmg` را باز کنید و Ferest را به Applications بکشید.
 - بار اول مک جلوی آن را می‌گیرد: System Settings ← Privacy & Security ← Open Anyway.
@@ -55,7 +60,13 @@
 go test ./... && ./build-mac.sh
 ```
 
-نسخهٔ ویندوز و مک در GitHub Actions ساخته می‌شوند؛ با ارسال تگ `v*` به‌صورت خودکار Release منتشر می‌شود.
+ساخت APK (با Android SDK):
+
+```bash
+./build-android.sh
+```
+
+نسخهٔ ویندوز، مک و اندروید در GitHub Actions ساخته می‌شوند؛ با ارسال تگ `v*` به‌صورت خودکار Release منتشر می‌شود.
 
 ## مجوز
 
