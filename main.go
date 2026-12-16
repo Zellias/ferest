@@ -4,7 +4,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
+	"crypto/tls"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -13,12 +13,12 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -26,7 +26,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 )
 
 //go:embed ui.html
@@ -52,6 +51,7 @@ type Beacon struct {
 	Name string `json:"name"`
 	OS   string `json:"os"`
 	Port int    `json:"port"`
+	V    int    `json:"v"` // protocol version
 }
 
 type Peer struct {
@@ -64,6 +64,7 @@ type Peer struct {
 type FileMeta struct {
 	Name string `json:"name"` // may contain "/" when a folder is sent
 	Size int64  `json:"size"`
+	Mod  int64  `json:"mod,omitempty"` // modification time, lets a broken transfer continue
 }
 
 // Request is another computer asking to connect; the user has to approve it.
@@ -73,13 +74,15 @@ type Request struct {
 	From  string `json:"from"`
 	IP    string `json:"ip"`
 	peer  Beacon
-	reply chan bool
+	reply chan answer
 }
+
+type answer struct{ yes, remember bool }
 
 // link is an approved connection; files sent over it need no further approval.
 type link struct {
-	key, ip string
-	port    int
+	id, ip string
+	port   int
 }
 
 // Incoming is an accepted transfer that is being received.
@@ -101,6 +104,7 @@ type Incoming struct {
 
 // outgoing is a transfer this computer is sending.
 type outgoing struct {
+	peer    string
 	base    string
 	session string
 	files   []FileMeta
@@ -114,9 +118,20 @@ type App struct {
 	pickFolder  func() (string, error) // nil without a window
 	update      Update
 	port        int
-	client      *http.Client
+	cert        tls.Certificate
+	webMu       sync.Mutex
+	web         *webShare
 
 	mu       sync.Mutex
+	clients  map[string]*http.Client
+	hellos   map[string]*hello
+	pending  map[string]string // devices being asked, with the code to show
+	paused   map[string]bool   // remembered devices not to reconnect on our own
+	tried    map[string]time.Time
+	parts    map[string]bool // partial files being written
+	outbox   []*staged
+	draft    string // text handed to us to be sent
+	texts    []Message
 	peers    map[string]*Peer
 	requests map[string]*Request
 	links    map[string]*link // by computer id
@@ -131,18 +146,26 @@ type App struct {
 }
 
 func newApp(name, dir string) *App {
-	return &App{
-		id: token(8), cfg: Settings{Name: name, Dir: dir, AutoUpdate: true}, uiToken: token(16), lastSeen: time.Now(),
-		// No overall timeout: large files take long. No proxy: traffic stays on the LAN.
-		client: &http.Client{Transport: &http.Transport{
-			DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
-		}},
+	a := &App{
+		cfg: Settings{Name: name, Dir: dir, AutoUpdate: true}.withMaps(), uiToken: token(16), lastSeen: time.Now(),
+		clients:  map[string]*http.Client{},
+		hellos:   map[string]*hello{},
+		pending:  map[string]string{},
+		paused:   map[string]bool{},
+		tried:    map[string]time.Time{},
+		parts:    map[string]bool{},
 		peers:    map[string]*Peer{},
 		requests: map[string]*Request{},
 		links:    map[string]*link{},
 		in:       map[string]*Incoming{},
 		out:      map[string]*outgoing{},
 	}
+	cert, _, err := newIdentity()
+	if err != nil {
+		log.Fatal(err)
+	}
+	a.setIdentity(cert)
+	return a
 }
 
 func token(n int) string {
@@ -157,7 +180,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 func (a *App) beacon() Beacon {
-	return Beacon{App: "ferest", ID: a.id, Name: a.settings().Name, OS: runtime.GOOS, Port: a.port}
+	return Beacon{App: "ferest", ID: a.id, Name: a.settings().Name, OS: runtime.GOOS, Port: a.port, V: protocol}
 }
 
 // ---------- discovery ----------
@@ -262,6 +285,7 @@ func (a *App) discover() {
 	for first := 0; ; first++ {
 		a.announce(first == 0, broadcastTargets()...)
 		a.refresh()
+		a.autoConnect()
 		// Some routers drop broadcasts: if nothing showed up, look address by address once.
 		if first == 2 {
 			a.mu.Lock()
@@ -361,11 +385,13 @@ func (a *App) scan() {
 func (a *App) probe(addr string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", "http://"+addr+"/info", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", "https://"+addr+"/info", nil)
 	if err != nil {
 		return err
 	}
-	res, err := a.client.Do(req)
+	client := a.newClient("")
+	defer client.CloseIdleConnections()
+	res, err := client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -375,6 +401,7 @@ func (a *App) probe(addr string) error {
 		return errors.New("not a ferest computer")
 	}
 	host, _, _ := net.SplitHostPort(addr)
+	b.ID = fingerprint(res.TLS.PeerCertificates[0].Raw)
 	a.addPeer(b, host, true)
 	return nil
 }
@@ -384,93 +411,21 @@ func (a *App) probe(addr string) error {
 func (a *App) peerHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /info", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.beacon()) })
+	mux.HandleFunc("POST /hello", a.handleHello)
 	mux.HandleFunc("POST /connect", a.handleConnect)
+	mux.HandleFunc("POST /text", a.handleText)
 	mux.HandleFunc("POST /disconnect", a.handleDisconnect)
 	mux.HandleFunc("POST /offer", a.handleOffer)
 	mux.HandleFunc("POST /upload", a.handleUpload)
 	return mux
 }
 
-func (a *App) handleConnect(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Peer Beacon `json:"peer"`
-		Code string `json:"code"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil ||
-		req.Peer.App != "ferest" || req.Peer.ID == "" || req.Peer.ID == a.id || len(req.Code) > 8 ||
-		req.Peer.Port < 1 || req.Peer.Port > 65535 {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	if utf8.RuneCountInString(req.Peer.Name) > 60 {
-		req.Peer.Name = string([]rune(req.Peer.Name)[:60])
-	}
-	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
-	q := &Request{ID: token(16), Code: req.Code, From: req.Peer.Name, IP: ip, peer: req.Peer, reply: make(chan bool, 1)}
-
-	a.mu.Lock()
-	if len(a.requests) >= maxRequests {
-		a.mu.Unlock()
-		http.Error(w, "busy", http.StatusTooManyRequests)
-		return
-	}
-	a.requests[q.ID] = q
-	a.mu.Unlock()
-	if a.notify != nil {
-		a.notify()
-	}
-	defer func() {
-		a.mu.Lock()
-		delete(a.requests, q.ID)
-		a.mu.Unlock()
-	}()
-
-	select {
-	case yes := <-q.reply:
-		if !yes {
-			http.Error(w, "rejected", http.StatusForbidden)
-			return
-		}
-		a.mu.Lock()
-		l := a.links[req.Peer.ID]
-		a.mu.Unlock()
-		if l == nil {
-			http.Error(w, "gone", http.StatusGone)
-			return
-		}
-		writeJSON(w, map[string]string{"key": l.key})
-	case <-time.After(askTimeout):
-		http.Error(w, "no answer", http.StatusRequestTimeout)
-	case <-r.Context().Done():
-	}
-}
-
-// answer resolves a connection request. Accepting stores the link before replying.
-func (a *App) answer(id string, yes bool) bool {
-	a.mu.Lock()
-	q, ok := a.requests[id]
-	if !ok {
-		a.mu.Unlock()
-		return false
-	}
-	delete(a.requests, id)
-	if yes {
-		a.links[q.peer.ID] = &link{key: token(16), ip: q.IP, port: q.peer.Port}
-	}
-	a.mu.Unlock()
-	if yes {
-		a.addPeer(q.peer, q.IP, true)
-	}
-	q.reply <- yes
-	return true
-}
-
-// linked returns the id of the computer whose connection key the request carries.
+// linked returns the id of the sender if it is a connected device.
 func (a *App) linked(r *http.Request) string {
-	id, key := r.Header.Get("X-Ferest-ID"), r.Header.Get("X-Ferest-Key")
+	id := senderID(r)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if l := a.links[id]; l != nil && subtle.ConstantTimeCompare([]byte(l.key), []byte(key)) == 1 {
+	if a.links[id] != nil {
 		return id
 	}
 	return ""
@@ -480,6 +435,7 @@ func (a *App) handleDisconnect(w http.ResponseWriter, r *http.Request) {
 	if id := a.linked(r); id != "" {
 		a.mu.Lock()
 		delete(a.links, id)
+		a.paused[id] = true // their user ended it
 		a.mu.Unlock()
 	}
 	writeJSON(w, map[string]bool{"ok": true})
@@ -519,7 +475,11 @@ func (a *App) handleOffer(w http.ResponseWriter, r *http.Request) {
 	}
 	a.in[id] = t
 	a.mu.Unlock()
-	writeJSON(w, map[string]string{"session": id})
+	offsets := make([]int64, len(req.Files))
+	for i, f := range req.Files {
+		offsets[i] = partial(t.dir, from, f)
+	}
+	writeJSON(w, map[string]any{"session": id, "offsets": offsets})
 }
 
 type counter struct {
@@ -535,14 +495,32 @@ func (c counter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+func (a *App) counted(t *Incoming, r io.Reader) io.Reader { return io.TeeReader(r, counter{a, t}) }
+
+// finished records the outcome of one file of a transfer.
+func (a *App) finished(t *Incoming, err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	t.busy--
+	t.last = time.Now()
+	if err != nil {
+		t.Status = "failed"
+		log.Println("receive failed:", err)
+	} else if t.Saved++; t.Saved == t.Count {
+		t.Status = "done"
+	}
+}
+
 func (a *App) handleUpload(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	idx, err := strconv.Atoi(q.Get("index"))
 	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+	offset, _ := strconv.ParseInt(q.Get("offset"), 10, 64)
+	from := a.linked(r)
 
 	a.mu.Lock()
 	t := a.in[q.Get("session")]
-	if t == nil || t.ip != ip || t.Status == "done" || err != nil || idx < 0 || idx >= len(t.files) || t.used[idx] {
+	if from == "" || t == nil || t.ip != ip || t.Status == "done" || err != nil || idx < 0 || idx >= len(t.files) || t.used[idx] {
 		a.mu.Unlock()
 		http.Error(w, "not allowed", http.StatusForbidden)
 		return
@@ -551,22 +529,12 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request) {
 	t.busy++
 	t.Status = "active"
 	meta := t.files[idx]
+	t.Done += max(0, min(offset, meta.Size))
 	a.mu.Unlock()
 
-	err = a.save(t.dir, meta, io.TeeReader(r.Body, counter{a, t}))
-
-	a.mu.Lock()
-	t.busy--
-	t.last = time.Now()
+	err = a.save(t.dir, from, meta, offset, a.counted(t, r.Body))
+	a.finished(t, err)
 	if err != nil {
-		t.Status = "failed"
-	} else if t.Saved++; t.Saved == t.Count {
-		t.Status = "done"
-	}
-	a.mu.Unlock()
-
-	if err != nil {
-		log.Println("receive failed:", err)
 		http.Error(w, "could not save file", http.StatusInternalServerError)
 		return
 	}
@@ -606,66 +574,6 @@ func cleanName(name string) (string, bool) {
 		return "", false
 	}
 	return strings.Join(parts, "/"), true
-}
-
-// save writes one file under dir without ever overwriting an existing one.
-func (a *App) save(dir string, meta FileMeta, body io.Reader) error {
-	name, ok := cleanName(meta.Name)
-	if !ok {
-		return errors.New("bad name")
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	// os.Root refuses any path or symlink that would leave the download folder.
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	if d := path.Dir(name); d != "." {
-		if err := root.MkdirAll(d, 0o755); err != nil {
-			return err
-		}
-	}
-	tmp := path.Join(path.Dir(name), ".ferest-"+token(6)+".part")
-	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		return err
-	}
-	defer root.Remove(tmp) // no-op after a successful rename
-
-	n, err := io.Copy(f, io.LimitReader(body, meta.Size+1))
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	if n != meta.Size {
-		return fmt.Errorf("size mismatch: got %d, want %d", n, meta.Size)
-	}
-
-	ext := path.Ext(name)
-	stem := strings.TrimSuffix(name, ext)
-	final := name
-	a.mu.Lock() // so two transfers cannot pick the same free name
-	defer a.mu.Unlock()
-	for i := 1; ; i++ {
-		if _, err := root.Lstat(final); errors.Is(err, os.ErrNotExist) {
-			break
-		} else if err != nil {
-			return err
-		}
-		final = fmt.Sprintf("%s (%d)%s", stem, i, ext)
-	}
-	if err := root.Rename(tmp, final); err != nil {
-		return err
-	}
-	if a.saved != nil {
-		a.saved(filepath.Join(dir, filepath.FromSlash(final)))
-	}
-	return nil
 }
 
 // expire marks transfers whose sender went quiet between files.
@@ -710,7 +618,7 @@ func (a *App) uiHandler(host string, quit func()) http.Handler {
 	api("POST /api/bye", func(w http.ResponseWriter, r *http.Request) { a.goodbye() })
 	api("POST /api/answer", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		writeJSON(w, map[string]bool{"ok": a.answer(q.Get("id"), q.Get("accept") == "1")})
+		writeJSON(w, map[string]bool{"ok": a.answer(q.Get("id"), q.Get("accept") == "1", q.Get("remember") == "1")})
 	})
 	api("POST /api/settings", a.apiSettings)
 	api("POST /api/choose-folder", a.apiChooseFolder)
@@ -730,6 +638,15 @@ func (a *App) uiHandler(host string, quit func()) http.Handler {
 	api("POST /api/disconnect", a.apiDisconnect)
 	api("POST /api/offer", a.apiOffer)
 	api("POST /api/send", a.apiSend)
+	api("POST /api/forget", a.apiForget)
+	api("POST /api/share", a.apiShare)
+	api("POST /api/outbox/clear", a.apiOutboxClear)
+	api("POST /api/text", a.apiText)
+	api("POST /api/text/open", a.apiOpenLink)
+	api("POST /api/text/dismiss", a.apiDismiss)
+	api("POST /api/web/start", a.apiWebStart)
+	api("POST /api/web/stop", a.apiWebStop)
+	api("POST /api/web/add", a.apiWebAdd)
 	api("POST /api/open", func(w http.ResponseWriter, r *http.Request) {
 		dir := a.settings().Dir
 		os.MkdirAll(dir, 0o755)
@@ -751,18 +668,22 @@ func (a *App) uiHandler(host string, quit func()) http.Handler {
 }
 
 func (a *App) apiState(w http.ResponseWriter, r *http.Request) {
+	cfg, web := a.settings(), a.webState()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	type row struct {
 		*Peer
-		Connected bool `json:"connected"`
+		Connected bool   `json:"connected"`
+		Waiting   bool   `json:"waiting"`
+		Code      string `json:"code"`
 	}
 	peers := []row{}
 	for id, p := range a.peers {
 		if time.Since(p.seen) > 8*time.Second && a.links[id] == nil {
 			continue
 		}
-		peers = append(peers, row{p, a.links[id] != nil})
+		code, waiting := a.pending[id]
+		peers = append(peers, row{p, a.links[id] != nil, waiting, code})
 	}
 	slices.SortFunc(peers, func(x, y row) int { return strings.Compare(x.Name+x.ID, y.Name+y.ID) })
 	requests := []*Request{}
@@ -775,74 +696,38 @@ func (a *App) apiState(w http.ResponseWriter, r *http.Request) {
 		in = append(in, t)
 	}
 	slices.SortFunc(in, func(x, y *Incoming) int { return strings.Compare(x.ID, y.ID) })
-	cfg := a.settings()
-	writeJSON(w, map[string]any{"name": cfg.Name, "dir": cfg.Dir, "autoUpdate": cfg.AutoUpdate,
+	trusted := map[string]string{}
+	maps.Copy(trusted, cfg.Remember)
+	maps.Copy(trusted, cfg.Trusted)
+	writeJSON(w, map[string]any{"trusted": trusted, "texts": a.texts, "outbox": a.outbox, "draft": a.draft, "web": web,
+		"canShellMenu": hasShellMenu, "shellMenu": cfg.ShellMenu, "name": cfg.Name, "dir": cfg.Dir, "autoUpdate": cfg.AutoUpdate,
 		"version": version, "platform": runtime.GOOS, "update": a.update, "canChooseFolder": a.pickFolder != nil,
 		"peers": peers, "requests": requests, "scanning": a.scanning, "incoming": in})
 }
 
-// apiConnect asks the other computer to connect and waits for its user to answer.
-func (a *App) apiConnect(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	a.mu.Lock()
-	p := a.peers[q.Get("peer")]
-	var id, ip string
-	var port int
-	if p != nil {
-		id, ip, port = p.ID, p.IP, p.Port
-	}
-	a.mu.Unlock()
-	if p == nil {
-		http.Error(w, "computer is gone", http.StatusNotFound)
-		return
-	}
-	body, _ := json.Marshal(map[string]any{"peer": a.beacon(), "code": q.Get("code")})
-	hr, _ := http.NewRequestWithContext(r.Context(), "POST",
-		"http://"+net.JoinHostPort(ip, strconv.Itoa(port))+"/connect", strings.NewReader(string(body)))
-	res, err := a.client.Do(hr)
-	if err != nil {
-		http.Error(w, "unreachable", http.StatusBadGateway)
-		return
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		w.WriteHeader(res.StatusCode)
-		return
-	}
-	var ok struct {
-		Key string `json:"key"`
-	}
-	if err := json.NewDecoder(io.LimitReader(res.Body, 2048)).Decode(&ok); err != nil || ok.Key == "" {
-		http.Error(w, "bad answer", http.StatusBadGateway)
-		return
-	}
-	a.mu.Lock()
-	a.links[id] = &link{key: ok.Key, ip: ip, port: port}
-	a.mu.Unlock()
-	writeJSON(w, map[string]bool{"ok": true})
-}
-
 // request builds a call to a connected computer, carrying the connection key.
 func (a *App) request(ctx context.Context, l *link, path string, body io.Reader) *http.Request {
-	hr, _ := http.NewRequestWithContext(ctx, "POST", "http://"+net.JoinHostPort(l.ip, strconv.Itoa(l.port))+path, body)
-	hr.Header.Set("X-Ferest-ID", a.id)
-	hr.Header.Set("X-Ferest-Key", l.key)
+	hr, _ := http.NewRequestWithContext(ctx, "POST", "https://"+net.JoinHostPort(l.ip, strconv.Itoa(l.port))+path, body)
 	return hr
 }
 
-func (a *App) apiDisconnect(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("peer")
+func (a *App) disconnect(ctx context.Context, id string) {
 	a.mu.Lock()
 	l := a.links[id]
 	delete(a.links, id)
+	a.paused[id] = true
 	a.mu.Unlock()
 	if l != nil {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
-		if res, err := a.client.Do(a.request(ctx, l, "/disconnect", nil)); err == nil {
+		if res, err := a.client(id).Do(a.request(ctx, l, "/disconnect", nil)); err == nil {
 			res.Body.Close()
 		}
 	}
+}
+
+func (a *App) apiDisconnect(w http.ResponseWriter, r *http.Request) {
+	a.disconnect(r.Context(), r.URL.Query().Get("peer"))
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
@@ -863,9 +748,9 @@ func (a *App) apiOffer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not connected", http.StatusUnauthorized)
 		return
 	}
-	base := "http://" + net.JoinHostPort(l.ip, strconv.Itoa(l.port))
+	base := "https://" + net.JoinHostPort(l.ip, strconv.Itoa(l.port))
 	body, _ := json.Marshal(map[string]any{"files": req.Files})
-	res, err := a.client.Do(a.request(r.Context(), l, "/offer", strings.NewReader(string(body))))
+	res, err := a.client(req.Peer).Do(a.request(r.Context(), l, "/offer", strings.NewReader(string(body))))
 	if err != nil {
 		http.Error(w, "unreachable", http.StatusBadGateway)
 		return
@@ -881,17 +766,18 @@ func (a *App) apiOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var ok struct {
-		Session string `json:"session"`
+		Session string  `json:"session"`
+		Offsets []int64 `json:"offsets"`
 	}
-	if err := json.NewDecoder(io.LimitReader(res.Body, 2048)).Decode(&ok); err != nil {
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&ok); err != nil {
 		http.Error(w, "bad answer", http.StatusBadGateway)
 		return
 	}
 	id := token(16)
 	a.mu.Lock()
-	a.out[id] = &outgoing{base: base, session: ok.Session, files: req.Files}
+	a.out[id] = &outgoing{peer: req.Peer, base: base, session: ok.Session, files: req.Files}
 	a.mu.Unlock()
-	writeJSON(w, map[string]string{"id": id})
+	writeJSON(w, map[string]any{"id": id, "offsets": ok.Offsets})
 }
 
 // apiSend streams one file from the browser straight to the other computer (no temp copy).
@@ -906,15 +792,44 @@ func (a *App) apiSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	size := o.files[idx].Size
+	offset, _ := strconv.ParseInt(q.Get("offset"), 10, 64)
+	if offset < 0 || offset > size {
+		http.Error(w, "bad offset", http.StatusBadRequest)
+		return
+	}
+	// The data comes from the page, or from a file on this device queued earlier.
 	var body io.Reader = r.Body
-	if size == 0 {
+	if id := q.Get("staged"); id != "" {
+		s := a.stagedFile(id)
+		if s == nil {
+			http.Error(w, "file is gone", http.StatusGone)
+			return
+		}
+		f, err := os.Open(s.path)
+		if err != nil {
+			http.Error(w, "file is gone", http.StatusGone)
+			return
+		}
+		defer f.Close()
+		if info, err := f.Stat(); err != nil || info.Size() != size {
+			http.Error(w, "file changed", http.StatusConflict)
+			return
+		}
+		if _, err := f.Seek(offset, io.SeekStart); err != nil {
+			http.Error(w, "cannot read", http.StatusInternalServerError)
+			return
+		}
+		// Count the bytes, so the page can show progress for files it does not read itself.
+		body = io.LimitReader(f, size-offset)
+	}
+	if size == offset {
 		body = http.NoBody
 	}
-	u := o.base + "/upload?" + url.Values{"session": {o.session}, "index": {strconv.Itoa(idx)}}.Encode()
+	u := o.base + "/upload?" + url.Values{"session": {o.session}, "index": {strconv.Itoa(idx)}, "offset": {strconv.FormatInt(offset, 10)}}.Encode()
 	hr, _ := http.NewRequestWithContext(r.Context(), "POST", u, body)
-	hr.ContentLength = size
+	hr.ContentLength = size - offset
 	hr.Header.Set("Content-Type", "application/octet-stream")
-	res, err := a.client.Do(hr)
+	res, err := a.client(o.peer).Do(hr)
 	if err != nil {
 		http.Error(w, "connection lost", http.StatusBadGateway)
 		return
@@ -927,6 +842,7 @@ func (a *App) apiSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name       *string `json:"name"`
 		AutoUpdate *bool   `json:"autoUpdate"`
+		ShellMenu  *bool   `json:"shellMenu"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
@@ -940,7 +856,14 @@ func (a *App) apiSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if req.ShellMenu != nil && setShellMenu(*req.ShellMenu) != nil {
+		http.Error(w, "could not change the menu", http.StatusInternalServerError)
+		return
+	}
 	err := a.change(func(s *Settings) {
+		if req.ShellMenu != nil {
+			s.ShellMenu = *req.ShellMenu
+		}
 		if req.Name != nil {
 			s.Name = nick
 		}
@@ -982,6 +905,8 @@ func (a *App) apiChooseFolder(w http.ResponseWriter, r *http.Request) {
 }
 
 // ---------- startup ----------
+
+const isAndroid = runtime.GOOS == "android"
 
 func openPath(target string) {
 	var cmd *exec.Cmd
@@ -1034,14 +959,34 @@ func main() {
 	}
 	cleanupUpdate()
 
-	if !*noBrowser && alreadyRunning(net.JoinHostPort("127.0.0.1", strconv.Itoa(uiPort))) {
+	uiAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(uiPort))
+	files := flag.Args()
+	if !*noBrowser && alreadyRunning(uiAddr, files) {
 		return
+	}
+	var uiL net.Listener
+	if !*noBrowser {
+		var err error
+		if uiL, err = net.Listen("tcp", uiAddr); err != nil {
+			// Explorer starts one copy per selected file: give the first one time to get ready.
+			for range 30 {
+				time.Sleep(100 * time.Millisecond)
+				if alreadyRunning(uiAddr, files) {
+					return
+				}
+			}
+		}
 	}
 
 	a := newApp(*name, *dir)
 	if !*noBrowser {
 		a.cfgFile = filepath.Join(configDir(), "config.json")
 		a.cfg = loadSettings(a.cfgFile, a.cfg)
+		if cert, err := loadIdentity(filepath.Join(configDir(), "identity.pem")); err == nil {
+			a.setIdentity(cert)
+		} else {
+			log.Println("identity:", err)
+		}
 		// Explicit flags win over saved settings.
 		flag.Visit(func(f *flag.Flag) {
 			switch f.Name {
@@ -1058,17 +1003,20 @@ func main() {
 		log.Fatal(err)
 	}
 	a.port = peerL.Addr().(*net.TCPAddr).Port
-	uiL, err := listen("127.0.0.1", uiPort)
-	if err != nil {
-		log.Fatal(err)
+	if uiL == nil {
+		if uiL, err = listen("127.0.0.1", uiPort); err != nil {
+			log.Fatal(err)
+		}
 	}
 
 	go func() {
-		s := &http.Server{Handler: a.peerHandler(), ReadHeaderTimeout: 10 * time.Second}
-		log.Fatal(s.Serve(peerL))
+		s := &http.Server{Handler: a.peerHandler(), TLSConfig: a.serverTLS(), ReadHeaderTimeout: 10 * time.Second}
+		log.Fatal(s.ServeTLS(peerL, "", ""))
 	}()
 	go a.discover()
 	go a.expire()
+	go cleanParts(a.settings().Dir)
+	a.share(files)
 
 	uiHost := uiL.Addr().String()
 	link := "http://" + uiHost + "/#" + a.uiToken

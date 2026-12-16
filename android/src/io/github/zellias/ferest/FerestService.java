@@ -28,6 +28,8 @@ import java.net.InetAddress;
 import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Collections;
 import java.util.Map;
 
@@ -37,12 +39,21 @@ public class FerestService extends Service {
         void show(String url);
         void install(File apk);
         void openDownloads();
+        void openLink(String link);
         void quit();
     }
 
     static String url;
     static Screen screen;
     static boolean visible; // the page is on screen, so no notification is needed
+    private static FerestService running;
+    private static final List<String> waiting = new ArrayList<>(); // lines for a program not started yet
+
+    /** Sends a line to the program, now or as soon as it has started. */
+    static synchronized void tell(String line) {
+        if (running == null) waiting.add(line);
+        else running.send(line);
+    }
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private Process process;
@@ -68,6 +79,7 @@ public class FerestService extends Service {
         connectivity = getSystemService(ConnectivityManager.class);
         LinkProperties link = connectivity.getLinkProperties(connectivity.getActiveNetwork());
         if (link != null) dns = firstDns(link);
+        forgetOldShares(new File(getCacheDir(), "share"));
         start();
         // Files received by earlier versions were saved but never listed.
         new Thread(() -> scan(downloads())).start();
@@ -116,6 +128,13 @@ public class FerestService extends Service {
         return out.toString();
     }
 
+    /** Copies made for "Share" are only needed until they are sent. */
+    private static void forgetOldShares(File file) {
+        File[] inside = file.listFiles();
+        if (inside != null) for (File f : inside) forgetOldShares(f);
+        if (file.lastModified() < System.currentTimeMillis() - 24 * 3600_000L) file.delete();
+    }
+
     private static File downloads() {
         return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Ferest");
     }
@@ -148,9 +167,14 @@ public class FerestService extends Service {
             stopSelf();
             return;
         }
-        final Process running = process;
+        final Process started = process;
+        synchronized (FerestService.class) {
+            running = this;
+            for (String line : waiting) send(line);
+            waiting.clear();
+        }
         new Thread(() -> {
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(running.getInputStream(), StandardCharsets.UTF_8))) {
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(started.getInputStream(), StandardCharsets.UTF_8))) {
                 for (String line; (line = r.readLine()) != null; ) handle(line);
             } catch (IOException e) {
                 Log.w("Ferest", e);
@@ -174,6 +198,8 @@ public class FerestService extends Service {
             } else if (line.equals("ATTENTION")) {
                 if (visible) return;
                 getSystemService(NotificationManager.class).notify(2, note("ask", "درخواست اتصال", "برای قبول یا رد، فرست را باز کنید"));
+            } else if (line.startsWith("LINK ") && screen != null) {
+                screen.openLink(line.substring(5));
             } else if (line.startsWith("INSTALL ") && screen != null) {
                 screen.install(new File(line.substring(8)));
             } else if (line.equals("OPEN") && screen != null) {
@@ -184,7 +210,7 @@ public class FerestService extends Service {
         });
     }
 
-    private void send(String line) {
+    private synchronized void send(String line) {
         if (process == null) return;
         try {
             OutputStream out = process.getOutputStream();
@@ -200,6 +226,7 @@ public class FerestService extends Service {
         if (process != null) process.destroy();
         if (multicast != null && multicast.isHeld()) multicast.release();
         url = null;
+        synchronized (FerestService.class) { running = null; }
         super.onDestroy();
     }
 }

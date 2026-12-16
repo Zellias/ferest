@@ -38,7 +38,7 @@ jobs:
         run: |
           $p = Start-Process .\Ferest.exe -ArgumentList "-no-browser" -PassThru
           Start-Sleep 3
-          $info = Invoke-RestMethod http://127.0.0.1:47821/info
+          $info = curl.exe -sk https://127.0.0.1:47821/info | ConvertFrom-Json
           Stop-Process $p
           if ($info.app -ne "ferest") { throw "no answer" }
       - uses: actions/upload-artifact@v4

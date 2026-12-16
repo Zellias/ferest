@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>فرست</title>
+<style>
+  :root { --bg:#f5f6fb; --card:#fff; --text:#151829; --muted:#6a7089; --line:rgba(20,24,60,.1); --a1:#6d5efc; --a2:#3aa8ff; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#090a10; --card:#161826; --text:#eef0fa; --muted:#9298b3; --line:rgba(255,255,255,.1); } }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.9 Tahoma, system-ui, sans-serif; }
+  main { max-width:520px; margin:0 auto; padding:20px 16px 48px; }
+  h1 { font-size:21px; margin:0; } h2 { font-size:13px; color:var(--muted); margin:24px 4px 8px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:14px 16px; margin-bottom:10px; overflow-wrap:anywhere; }
+  .muted { color:var(--muted); font-size:13px; }
+  button, .button { font:inherit; display:block; width:100%; box-sizing:border-box; text-align:center; border:0; border-radius:14px; padding:12px; background:linear-gradient(135deg, var(--a1), var(--a2)); color:#fff; font-weight:700; cursor:pointer; text-decoration:none; }
+  textarea { font:inherit; width:100%; box-sizing:border-box; min-height:80px; border-radius:12px; border:1px solid var(--line); background:transparent; color:inherit; padding:8px 12px; margin-bottom:8px; }
+  progress { width:100%; }
+</style>
+</head>
+<body>
+<main>
+  <h1>فرست</h1>
+  <div class="muted" id="who">در حال اتصال…</div>
+
+  <h2>فرستادن به کامپیوتر</h2>
+  <div class="card">
+    <label class="button">انتخاب فایل<input type="file" id="files" multiple hidden></label>
+    <div id="sends"></div>
+  </div>
+  <div class="card">
+    <textarea id="text" dir="auto" maxlength="20000" placeholder="متن یا لینک"></textarea>
+    <button id="sendText">ارسال متن</button>
+    <div class="muted" id="textState" role="status"></div>
+  </div>
+
+  <h2>دریافت از کامپیوتر</h2>
+  <div id="list"></div>
+  <p class="muted">این صفحه رمزنگاری نشده است؛ فقط در شبکهٔ مطمئن استفاده کنید.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const base = location.pathname.replace(/\/$/, "");
+function el(tag, cls, ...kids) { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; }
+
+let queue = Promise.resolve();
+$("files").onchange = () => {
+  for (const file of [...$("files").files]) {
+    const bar = el("progress"), state = el("div", "muted", "در صف");
+    bar.max = 1; bar.value = 0;
+    $("sends").append(el("div", "", el("bdi", "", file.name), bar, state));
+    queue = queue.then(() => new Promise(done => {
+      const x = new XMLHttpRequest();
+      x.open("POST", base + "/upload?name=" + encodeURIComponent(file.name));
+      x.upload.onprogress = e => { bar.value = e.loaded / (e.total || 1); state.textContent = Math.floor(bar.value * 100) + "%"; };
+      x.onload = () => { state.textContent = x.status === 200 ? "ارسال شد ✓" : "ارسال نشد"; done(); };
+      x.onerror = () => { state.textContent = "ارسال نشد"; done(); };
+      x.send(file);
+    }));
+  }
+  $("files").value = "";
+};
+$("sendText").onclick = async () => {
+  const res = await fetch(base + "/text", { method: "POST", body: JSON.stringify({ text: $("text").value }) }).catch(() => null);
+  $("textState").textContent = res?.ok ? "ارسال شد ✓" : "ارسال نشد";
+  if (res?.ok) $("text").value = "";
+};
+
+let shown = "";
+async function poll() {
+  try {
+    const s = await (await fetch(base + "/state")).json();
+    $("who").textContent = "متصل به " + s.name;
+    const key = JSON.stringify(s.files);
+    if (key !== shown) {
+      shown = key;
+      $("list").replaceChildren(...(s.files.length ? s.files.map(f => {
+        const a = el("a", "card", el("bdi", "", "⬇︎ " + f.name));
+        a.href = base + "/files/" + f.id;
+        a.style.display = "block";
+        a.style.color = "inherit";
+        a.download = "";
+        return a;
+      }) : [el("div", "card muted", "هنوز فایلی گذاشته نشده است.")]));
+    }
+  } catch {
+    $("who").textContent = "ارتباط قطع شد؛ کد QR را دوباره اسکن کنید.";
+  }
+  setTimeout(poll, 2000);
+}
+poll();
+</script>
+</body>
+</html>

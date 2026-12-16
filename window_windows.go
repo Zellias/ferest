@@ -43,7 +43,7 @@ func openWindow(link string) {
 }
 
 // alreadyRunning reopens the window of a running copy, so a second launch does not start another.
-func alreadyRunning(uiAddr string) bool {
+func alreadyRunning(uiAddr string, files []string) bool {
 	saved, err := os.ReadFile(filepath.Join(configDir(), "instance"))
 	if err != nil {
 		return false
@@ -66,6 +66,7 @@ func alreadyRunning(uiAddr string) bool {
 	if res.StatusCode != http.StatusOK {
 		return false
 	}
+	handOver(base, token, files)
 	openWindow(link)
 	return true
 }

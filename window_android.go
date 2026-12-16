@@ -7,6 +7,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net"
 	"os"
@@ -66,7 +67,7 @@ func init() {
 	}}
 }
 
-func alreadyRunning(string) bool { return false } // the Java service keeps a single copy
+func alreadyRunning(string, []string) bool { return false } // the Java service keeps a single copy
 
 // runWindow gives the page address to the app and runs until the app goes away.
 func runWindow(a *App, link string) {
@@ -77,6 +78,17 @@ func runWindow(a *App, link string) {
 	in := bufio.NewScanner(os.Stdin)
 	for in.Scan() {
 		key, value, _ := strings.Cut(in.Text(), " ")
-		tell(key, value)
+		switch key {
+		case "SHARE":
+			a.share([]string{value})
+		case "SHARETEXT":
+			if text, err := base64.StdEncoding.DecodeString(value); err == nil {
+				a.mu.Lock()
+				a.draft = string(text)
+				a.mu.Unlock()
+			}
+		default:
+			tell(key, value)
+		}
 	}
 }

@@ -4,6 +4,11 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.DownloadManager;
 import android.app.PendingIntent;
+import android.content.ClipData;
+import android.content.Context;
+import android.database.Cursor;
+import android.provider.OpenableColumns;
+import android.util.Base64;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
@@ -22,6 +27,11 @@ import android.widget.FrameLayout;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -76,6 +86,61 @@ public class MainActivity extends Activity implements FerestService.Screen {
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 0);
         }
+        // Reopening from the recent apps list must not queue the same files again.
+        if (state == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) share(getIntent());
+    }
+
+    /** "Share" from another app: copy what was shared, then queue it for sending. */
+    private void share(Intent intent) {
+        String action = intent.getAction();
+        if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
+        List<Uri> uris = new ArrayList<>();
+        ClipData clip = intent.getClipData();
+        if (clip != null) {
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                if (clip.getItemAt(i).getUri() != null) uris.add(clip.getItemAt(i).getUri());
+            }
+        }
+        Uri one = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        if (uris.isEmpty() && one != null) uris.add(one);
+        CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        if (uris.isEmpty()) {
+            if (text != null && text.length() <= 20000) {
+                FerestService.tell("SHARETEXT " + Base64.encodeToString(text.toString().getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP));
+            }
+            return;
+        }
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            for (Uri uri : uris) {
+                // Only content that another app hands over, never a path into our own files.
+                if (!"content".equals(uri.getScheme())) continue;
+                File folder = new File(app.getCacheDir(), "share/" + UUID.randomUUID());
+                File copy = new File(folder, displayName(app, uri));
+                folder.mkdirs();
+                try (InputStream in = app.getContentResolver().openInputStream(uri);
+                     OutputStream out = new FileOutputStream(copy)) {
+                    byte[] buffer = new byte[65536];
+                    for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+                } catch (IOException | SecurityException e) {
+                    Log.w("Ferest", "cannot read shared file", e);
+                    continue;
+                }
+                FerestService.tell("SHARE " + copy.getAbsolutePath());
+            }
+        }).start();
+    }
+
+    private static String displayName(Context app, Uri uri) {
+        String name = null;
+        try (Cursor c = app.getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) name = c.getString(0);
+        } catch (RuntimeException e) {
+            Log.w("Ferest", e);
+        }
+        if (name == null) name = uri.getLastPathSegment();
+        name = name == null ? "" : name.replaceAll("[/\\\\\\p{Cntrl}]", "_");
+        return name.isEmpty() || name.equals(".") || name.equals("..") ? "file" : name;
     }
 
     @Override protected void onStart() {
@@ -135,6 +200,15 @@ public class MainActivity extends Activity implements FerestService.Screen {
         }
     }
 
+    @Override public void openLink(String link) {
+        if (!link.startsWith("http://") && !link.startsWith("https://")) return;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(link)));
+        } catch (ActivityNotFoundException e) {
+            Log.w("Ferest", e);
+        }
+    }
+
     @Override public void quit() {
         finishAndRemoveTask();
     }
@@ -167,6 +241,7 @@ public class MainActivity extends Activity implements FerestService.Screen {
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        share(intent);
         if (INSTALLED.equals(intent.getAction())
                 && intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1) == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             startActivity((Intent) intent.getParcelableExtra(Intent.EXTRA_INTENT));

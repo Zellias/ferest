@@ -197,8 +197,10 @@ func (a *App) installUpdate() {
 	a.setUpdate(func(u *Update) { u.Status, u.Error = "failed", "install" })
 }
 
-// idle means nobody would be interrupted by a restart.
+// idle means nobody would be interrupted by a restart. Remembered devices
+// reconnect by themselves, so they do not hold an update back.
 func (a *App) idle() bool {
+	cfg, web := a.settings(), a.webState()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, t := range a.in {
@@ -206,7 +208,14 @@ func (a *App) idle() bool {
 			return false
 		}
 	}
-	return len(a.links) == 0 && len(a.requests) == 0
+	for id := range a.links {
+		_, trusted := cfg.Trusted[id]
+		_, remembered := cfg.Remember[id]
+		if !trusted && !remembered {
+			return false
+		}
+	}
+	return web == nil && len(a.requests) == 0 && len(a.outbox) == 0
 }
 
 // autoUpdate looks for a new release now and every few hours.

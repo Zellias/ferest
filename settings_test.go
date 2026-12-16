@@ -7,20 +7,21 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
 
 func TestSettings(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "config.json")
-	def := Settings{Name: "pc", Dir: "/d", AutoUpdate: true}
-	if got := loadSettings(file, def); got != def {
+	def := Settings{Name: "pc", Dir: "/d", AutoUpdate: true}.withMaps()
+	if got := loadSettings(file, def); !reflect.DeepEqual(got, def) {
 		t.Fatalf("no file: %+v", got)
 	}
 	a := newApp("pc", "/d")
 	a.cfg, a.cfgFile = def, file
 	a.change(func(s *Settings) { s.Name, s.AutoUpdate = "علی", false })
-	if got := loadSettings(file, def); got != (Settings{Name: "علی", Dir: "/d"}) {
+	if got := loadSettings(file, def); !reflect.DeepEqual(got, Settings{Name: "علی", Dir: "/d"}.withMaps()) {
 		t.Errorf("saved: %+v", got)
 	}
 	for in, want := range map[string]string{"  Ali \n": "Ali", "a‮b": "ab", strings.Repeat("x", 50): strings.Repeat("x", 30), " ": ""} {

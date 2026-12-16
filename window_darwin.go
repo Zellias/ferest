@@ -18,10 +18,19 @@ import (
 // Cocoa only works on the process's first thread.
 func init() { runtime.LockOSThread() }
 
-func alreadyRunning(string) bool { return false } // macOS itself reopens a running app
+func alreadyRunning(string, []string) bool { return false } // macOS itself reopens a running app
+
+var running *App
+
+//export ferestOpenFile
+func ferestOpenFile(path *C.char) {
+	p := C.GoString(path)
+	go running.share([]string{p})
+}
 
 // runWindow shows the app window and returns only when the app quits.
 func runWindow(a *App, link string) {
+	running = a
 	a.notify = func() { C.ferestAttention() }
 	a.pickFolder = func() (string, error) {
 		p := C.ferestChooseFolder()

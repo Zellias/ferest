@@ -18,7 +18,9 @@ import (
 
 func node(t *testing.T, name string) (*App, *httptest.Server, *httptest.Server) {
 	a := newApp(name, t.TempDir())
-	peer := httptest.NewServer(a.peerHandler())
+	peer := httptest.NewUnstartedServer(a.peerHandler())
+	peer.TLS = a.serverTLS()
+	peer.StartTLS()
 	a.port = peer.Listener.Addr().(*net.TCPAddr).Port
 	ui := httptest.NewUnstartedServer(nil)
 	ui.Config.Handler = a.uiHandler(ui.Listener.Addr().String(), func() {})
@@ -50,7 +52,7 @@ func answerWhenAsked(b *App, yes bool) {
 		}
 		b.mu.Unlock()
 		if id != "" {
-			b.answer(id, yes)
+			b.answer(id, yes, false)
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -67,10 +69,10 @@ func TestTransfer(t *testing.T) {
 	big := make([]byte, 20<<20)
 	rand.Read(big)
 	data := [][]byte{big, []byte("سلام"), {}, []byte("second")}
-	files := []FileMeta{{"big.bin", int64(len(big))}, {"پوشه/متن.txt", 8}, {"empty", 0}, {"big.bin", 6}}
+	files := []FileMeta{{Name: "big.bin", Size: int64(len(big))}, {Name: "پوشه/متن.txt", Size: 8}, {Name: "empty"}, {Name: "big.bin", Size: 6}}
 	offer, _ := json.Marshal(map[string]any{"peer": b.id, "files": files})
 
-	connect := "/api/connect?code=1234&peer=" + b.id
+	connect := "/api/connect?peer=" + b.id
 	if code, _ := call(t, a, aui, "/api/offer", offer); code != http.StatusUnauthorized {
 		t.Fatalf("offer before connecting: got %d", code)
 	}
@@ -121,12 +123,13 @@ func TestTransfer(t *testing.T) {
 func TestProtection(t *testing.T) {
 	a, peer, ui := node(t, "A")
 
-	off, _ := http.Post(peer.URL+"/offer", "application/json", bytes.NewReader([]byte(`{"files":[{"name":"x","size":1}]}`)))
+	stranger := newApp("S", t.TempDir()).newClient("")
+	off, _ := stranger.Post(peer.URL+"/offer", "application/json", bytes.NewReader([]byte(`{"files":[{"name":"x","size":1}]}`)))
 	if off.StatusCode != http.StatusUnauthorized {
 		t.Errorf("offer from a stranger: %d", off.StatusCode)
 	}
 
-	res, _ := http.Post(peer.URL+"/upload?session=nope&index=0", "", nil)
+	res, _ := stranger.Post(peer.URL+"/upload?session=nope&index=0", "", nil)
 	if res.StatusCode != http.StatusForbidden {
 		t.Errorf("upload without permission: %d", res.StatusCode)
 	}
@@ -153,7 +156,7 @@ func TestProtection(t *testing.T) {
 	}
 
 	// A short body must not leave a file behind.
-	if err := a.save(a.settings().Dir, FileMeta{"half.bin", 100}, bytes.NewReader([]byte("abc"))); err == nil {
+	if err := a.save(a.settings().Dir, "x", FileMeta{Name: "half.bin", Size: 100}, 0, bytes.NewReader([]byte("abc"))); err == nil {
 		t.Error("truncated file accepted")
 	}
 	if left, _ := os.ReadDir(a.settings().Dir); len(left) != 0 {

@@ -1,5 +1,6 @@
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
+#include "_cgo_export.h"
 
 @interface FerestApp : NSObject <NSApplicationDelegate, WKUIDelegate>
 @property NSWindow *window;
@@ -12,6 +13,20 @@
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
 	[self.window makeKeyAndOrderFront:nil];
 	return YES;
+}
+
+// Files dropped on the icon or sent with "Open With".
+- (void)application:(NSApplication *)app openURLs:(NSArray<NSURL *> *)urls {
+	for (NSURL *u in urls) if (u.isFileURL) ferestOpenFile((char *)u.path.UTF8String);
+	[self.window makeKeyAndOrderFront:nil];
+}
+
+// The "send with Ferest" entry in Finder's right-click menu.
+- (void)sendFiles:(NSPasteboard *)pasteboard userData:(NSString *)data error:(NSString **)error {
+	NSArray<NSURL *> *urls = [pasteboard readObjectsForClasses:@[[NSURL class]]
+		options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+	[self application:NSApp openURLs:urls];
+	[NSApp activateIgnoringOtherApps:YES];
 }
 
 // Without this, "choose file" buttons in the page do nothing.
@@ -43,6 +58,7 @@ void ferestRun(const char *url) {
 		[app setActivationPolicy:NSApplicationActivationPolicyRegular];
 		ferest = [FerestApp new];
 		app.delegate = ferest;
+		app.servicesProvider = ferest;
 
 		NSMenu *bar = [NSMenu new];
 		NSMenu *main = submenu(bar, @"Ferest").submenu;

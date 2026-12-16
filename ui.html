@@ -76,7 +76,7 @@
 
   .drop { position:relative; text-align:center; padding:28px 18px 22px; border-radius:24px; background:var(--card); box-shadow:var(--shadow); cursor:default; transition:transform .3s var(--spring), background .3s; }
   .drop > svg.border { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; }
-  .drop > svg.border rect { fill:none; stroke:var(--line); stroke-width:2; stroke-dasharray:7 7; transition:stroke .3s; x:1px; y:1px; width:calc(100% - 2px); height:calc(100% - 2px); rx:23px; }
+  .drop > svg.border rect { fill:none; stroke:var(--line); stroke-width:2; stroke-dasharray:7 7; transition:stroke .3s; }
   .drop.over { transform:scale(1.02); background:var(--soft); }
   .drop.over > svg.border rect { stroke:var(--accent); animation:march .6s linear infinite; }
   .drop .tile { width:62px; height:62px; border-radius:20px; margin:0 auto 10px; animation:float 3.6s ease-in-out infinite; }
@@ -115,6 +115,12 @@
   .switch:checked { background:linear-gradient(135deg, var(--a1), var(--a2)); }
   .switch:checked::before { transform:translateX(-19px); }
   .path { direction:ltr; text-align:right; }
+  textarea { font:inherit; width:100%; min-height:44px; resize:vertical; background:var(--soft); color:var(--text); border:1px solid transparent; border-radius:14px; padding:8px 14px; }
+  textarea:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--soft); }
+  .msg { white-space:pre-wrap; max-height:160px; overflow:auto; margin:8px 0; }
+  .qr { display:block; width:220px; max-width:100%; margin:12px auto; border-radius:16px; }
+  .url { direction:ltr; text-align:center; user-select:all; -webkit-user-select:all; }
+  .check { display:flex; gap:8px; align-items:center; justify-content:center; margin-top:12px; font-size:13px; cursor:pointer; }
   a { color:var(--accent); }
 
   #update { border-color:var(--accent); margin-top:18px; animation:rise .5s var(--ease) both; }
@@ -190,7 +196,7 @@
 
   <div class="row head"><h2>ارسال فایل</h2></div>
   <div class="drop enter" id="drop">
-    <svg class="border" aria-hidden="true"><rect/></svg>
+    <svg class="border" aria-hidden="true"><rect x="1" y="1" width="99.6%" height="99%" rx="23"/></svg>
     <div class="tile"><svg class="i"><use href="#i-upload"/></svg></div>
     <div class="title" id="dropTitle">فایل یا پوشه را اینجا رها کنید</div>
     <div class="row" style="justify-content:center;margin-top:12px">
@@ -205,6 +211,33 @@
     <div class="grow muted" id="picked">هنوز فایلی انتخاب نشده</div>
     <button id="clear" hidden><svg class="i"><use href="#i-trash"/></svg>پاک کردن</button>
     <button class="main" id="send" disabled><svg class="i"><use href="#i-send"/></svg>ارسال</button>
+  </div>
+
+  <div class="row head"><h2>متن و لینک</h2></div>
+  <div class="card">
+    <textarea id="text" dir="auto" maxlength="20000" rows="1" placeholder="متن یا لینک برای دستگاه مقصد"></textarea>
+    <div class="row" style="margin-top:8px">
+      <div class="grow muted" id="textState" role="status"></div>
+      <button class="main" id="sendText" disabled><svg class="i"><use href="#i-send"/></svg>ارسال متن</button>
+    </div>
+  </div>
+  <div id="texts"></div>
+
+  <div class="row head"><h2>گوشی بدون برنامه</h2></div>
+  <div class="card">
+    <div class="row">
+      <div class="tile"><svg class="i"><use href="#i-phone"/></svg></div>
+      <div class="grow"><div class="title">حالت مرورگر</div><div class="muted">آیفون یا هر گوشی، با اسکن کد QR</div></div>
+      <button id="webToggle">روشن کردن</button>
+    </div>
+    <div id="webBox" hidden>
+      <img class="qr" id="qr" alt="کد QR">
+      <div class="muted url" id="webURL"></div>
+      <div class="muted" style="text-align:center">این حالت <b>رمزنگاری ندارد</b>. بعد از ۱۵ دقیقه بی‌کاری خاموش می‌شود.</div>
+      <div class="row" style="justify-content:center;margin-top:10px"><button class="main" id="webAdd">گذاشتن فایل‌های انتخاب‌شده برای دانلود</button></div>
+      <div class="muted" id="webState" role="status" style="text-align:center"></div>
+      <div class="chips" id="webFiles"></div>
+    </div>
   </div>
 
   <div class="row head" id="trTitle" hidden><h2>انتقال‌ها</h2></div>
@@ -240,6 +273,13 @@
         <button id="check"><svg class="i"><use href="#i-update"/></svg>بررسی</button>
       </div>
     </div>
+    <div class="field" id="shellField" hidden>
+      <label class="row"><span class="grow">راست‌کلیک «ارسال با فرست»<br><span class="muted">در منوی فایل‌های ویندوز</span></span><input type="checkbox" id="shell" class="switch"></label>
+    </div>
+    <div class="field">
+      <div>دستگاه‌های مورداعتماد</div>
+      <div id="trusted"></div>
+    </div>
     <div class="muted" id="setMsg" role="status"></div>
     <div class="field muted">آیکن‌ها: <bdi>Solar</bdi> از <bdi>480 Design</bdi> (<bdi>CC BY 4.0</bdi>)</div>
   </div>
@@ -255,7 +295,7 @@ const api = (path, opt = {}) => fetch(path, { ...opt, headers: { "X-Token": toke
 const post = path => api(path, { method: "POST" });
 
 let picked = [], selected = null, peers = [], sending = 0, stopped = false, state = {};
-const connecting = {}; // computer id -> { code, abort }
+const connecting = {}; // computer id -> abort controller of the button we pressed
 const errors = {};     // computer id -> why the last connect failed
 
 // File and computer names come from other machines, so they are only ever set as text.
@@ -319,9 +359,12 @@ function transferCard(title, iconID, extra) {
 
 function renderPicked() {
   $("picked").replaceChildren(picked.length
-    ? el("span", "", picked.length + " فایل · ", name(size(sum(picked.map(p => p.file)))))
+    ? el("span", "", picked.length + " فایل · ", name(size(sum(picked))))
     : "هنوز فایلی انتخاب نشده");
-  $("send").disabled = !picked.length || !peers.some(p => p.id === selected && p.connected);
+  const ready = peers.some(p => p.id === selected && p.connected);
+  $("send").disabled = !picked.length || !ready;
+  $("sendText").disabled = !ready || !$("text").value.trim();
+  $("webAdd").disabled = !picked.length;
   $("clear").hidden = !picked.length;
   const key = picked.length + ":" + picked.slice(0, 6).map(p => p.name).join("/");
   if ($("chips").dataset.key === key) return;
@@ -332,7 +375,7 @@ function renderPicked() {
 }
 
 function addFiles(list) {
-  for (const { file, name } of list) picked.push({ file, name });
+  for (const { file, name } of list) picked.push({ file, name, size: file.size, mod: file.lastModified });
   renderPicked();
 }
 const fromInput = input => [...input.files].map(f => ({ file: f, name: f.webkitRelativePath || f.name }));
@@ -340,7 +383,8 @@ for (const [btn, input] of [["pickFiles", "files"], ["pickDir", "folder"]]) {
   $(btn).onclick = () => $(input).click();
   $(input).onchange = () => { addFiles(fromInput($(input))); $(input).value = ""; };
 }
-$("clear").onclick = () => { picked = []; renderPicked(); };
+const queued = new Set(); // ids of queued files already shown
+$("clear").onclick = () => { picked = []; post("/api/outbox/clear"); renderPicked(); };
 
 // Walks dropped folders.
 async function walk(entry, prefix, out) {
@@ -367,51 +411,126 @@ addEventListener("drop", async e => {
   addFiles(out);
 });
 
-$("send").onclick = async () => {
-  const peer = peers.find(p => p.id === selected);
-  if (!peer?.connected || !picked.length) return;
-  const files = picked; picked = []; renderPicked();
-
+// Sends files to one device. After a failure the same files can be retried, and
+// the receiver says how much of each it already has.
+async function sendFiles(peer, files, card) {
   const abort = new AbortController();
   let xhr = null;
   const cancel = button("لغو", "", "", () => { abort.abort(); xhr?.abort(); });
   const view = transferCard(["ارسال " + files.length + " فایل به ", name(peer.name)], "send", cancel);
-  const total = sum(files.map(p => p.file));
+  const total = sum(files);
   view.progress(0, total);
-  $("sends").prepend(view.card);
+  if (card) card.replaceWith(view.card); else $("sends").prepend(view.card);
   $("trTitle").hidden = false;
   view.card.scrollIntoView({ behavior: "smooth", block: "nearest" });
 
   sending++;
-  const finish = (ok, text) => { sending--; view.end(ok, text); cancel.remove(); };
+  let sent = 0; // whole files delivered
+  const finish = (ok, text) => {
+    sending--;
+    view.end(ok, text);
+    cancel.remove();
+    if (!ok) view.card.firstChild.append(button("تلاش دوباره", "refresh", "", () => {
+      const now = peers.find(p => p.id === peer.id && p.connected);
+      if (now) sendFiles(now, files.slice(sent), view.card);
+    }));
+  };
 
   try {
     const res = await api("/api/offer", { method: "POST", signal: abort.signal,
-      body: JSON.stringify({ peer: peer.id, files: files.map(p => ({ name: p.name, size: p.file.size })) }) });
+      body: JSON.stringify({ peer: peer.id, files: files.map(p => ({ name: p.name, size: p.size, mod: p.mod })) }) });
     if (!res.ok) {
       const why = { 401: "اتصال قطع شده است؛ دوباره وصل شوید", 400: "نام یا تعداد فایل‌ها پذیرفته نشد" };
       return finish(false, why[res.status] || "اتصال به کامپیوتر مقصد ممکن نشد (فایروال را بررسی کنید)");
     }
-    const { id } = await res.json();
+    const { id, offsets } = await res.json();
     let before = 0;
     for (let i = 0; i < files.length; i++) {
+      const f = files[i], offset = offsets?.[i] || 0;
+      view.progress(before + offset, total, f.name);
       await new Promise((ok, no) => {
         if (abort.signal.aborted) return no();
         xhr = new XMLHttpRequest();
-        xhr.open("POST", "/api/send?id=" + id + "&index=" + i);
+        xhr.open("POST", "/api/send?id=" + id + "&index=" + i + "&offset=" + offset + (f.staged ? "&staged=" + f.staged : ""));
         xhr.setRequestHeader("X-Token", token);
-        xhr.upload.onprogress = e => view.progress(before + e.loaded, total, files[i].name);
+        xhr.upload.onprogress = e => view.progress(before + offset + e.loaded, total, f.name);
         xhr.onload = () => xhr.status === 200 ? ok() : no();
         xhr.onerror = xhr.onabort = () => no();
-        xhr.send(files[i].file);
+        xhr.send(f.staged ? null : f.file.slice(offset));
       });
-      before += files[i].file.size;
+      before += f.size;
+      sent++;
+      view.progress(before, total, f.name);
     }
     finish(true, "ارسال شد");
   } catch {
     finish(false, abort.signal.aborted ? "لغو شد" : "ارسال ناموفق بود");
   }
+}
+$("send").onclick = () => {
+  const peer = peers.find(p => p.id === selected);
+  if (!peer?.connected || !picked.length) return;
+  const files = picked;
+  picked = [];
+  renderPicked();
+  sendFiles(peer, files);
 };
+
+// ---------- texts and links ----------
+$("text").oninput = renderPicked;
+$("sendText").onclick = async () => {
+  const res = await api("/api/text?peer=" + selected, { method: "POST", body: JSON.stringify({ text: $("text").value }) });
+  $("textState").textContent = res.ok ? "ارسال شد ✓" : "ارسال نشد";
+  if (res.ok) $("text").value = "";
+  renderPicked();
+};
+function copy(text) {
+  const box = el("textarea");
+  box.value = text;
+  document.body.append(box);
+  box.select();
+  const ok = document.execCommand("copy");
+  box.remove();
+  if (!ok) navigator.clipboard?.writeText(text);
+}
+function textCard(m) {
+  const done = button("کپی", "file", "main", () => { copy(m.text); done.lastChild.textContent = "کپی شد ✓"; });
+  const actions = el("div", "row", done);
+  if (m.link) actions.append(button("باز کردن", "link", "", () => post("/api/text/open?id=" + m.id)));
+  actions.append(el("div", "grow"), button("", "close", "", () => post("/api/text/dismiss?id=" + m.id).then(() => poll.now())));
+  const body = el("div", "msg", m.text);
+  body.dir = "auto";
+  return el("div", "card enter", el("div", "title", "از ", name(m.from)), body, actions);
+}
+
+// ---------- browser mode ----------
+$("webToggle").onclick = async () => {
+  const res = await post(state.web ? "/api/web/stop" : "/api/web/start");
+  if (!res.ok) $("webToggle").textContent = "شبکه‌ای پیدا نشد";
+  poll.now();
+};
+$("webAdd").onclick = async () => {
+  const files = picked;
+  picked = [];
+  renderPicked();
+  $("webState").textContent = "در حال آماده کردن…";
+  let failed = 0;
+  for (const f of files) {
+    const res = await api("/api/web/add?" + (f.staged ? "staged=" + f.staged : "name=" + encodeURIComponent(f.name)),
+      { method: "POST", body: f.staged ? null : f.file });
+    if (!res.ok) failed++;
+  }
+  $("webState").textContent = failed ? failed + " فایل گذاشته نشد" : "";
+  poll.now();
+};
+function renderWeb(web) {
+  $("webBox").hidden = !web;
+  $("webToggle").textContent = web ? "خاموش کردن" : "روشن کردن";
+  if (!web) return;
+  if ($("qr").src !== web.qr) $("qr").src = web.qr;
+  $("webURL").textContent = web.url;
+  render("webFiles", web.files.map(f => f.id), () => web.files.map(f => el("span", "chip", icon("file"), name(f.name))));
+}
 
 addEventListener("beforeunload", e => { if (sending) e.preventDefault(); });
 // Lets the Windows version quit soon after its window is closed.
@@ -420,13 +539,12 @@ addEventListener("pagehide", () => api("/api/bye", { method: "POST", keepalive: 
 $("scan").onclick = () => post("/api/scan").then(() => poll.now());
 
 async function connect(p) {
-  const code = String(crypto.getRandomValues(new Uint16Array(1))[0] % 10000).padStart(4, "0");
   const abort = new AbortController();
-  connecting[p.id] = { code, abort };
+  connecting[p.id] = abort;
   delete errors[p.id];
   poll.now();
   try {
-    const res = await api("/api/connect?peer=" + p.id + "&code=" + code, { method: "POST", signal: abort.signal });
+    const res = await api("/api/connect?peer=" + p.id, { method: "POST", signal: abort.signal });
     if (res.ok) selected = p.id;
     else errors[p.id] = { 403: "درخواست رد شد", 408: "جوابی داده نشد", 429: "آن دستگاه مشغول است" }[res.status] || "وصل نشد؛ فایروال آن دستگاه را بررسی کنید";
   } catch {
@@ -451,10 +569,12 @@ function peerCard(p) {
     card.onclick = () => { selected = p.id; poll.now(); };
     card.onkeydown = e => { if (e.key === "Enter") card.onclick(); };
     card.append(button("قطع", "close", "", () => post("/api/disconnect?peer=" + p.id).then(() => poll.now())));
-  } else if (wait) {
+  } else if (!(p.v >= 2)) {
+    info.append(el("div", "muted bad", os + " · فرست آن دستگاه قدیمی است؛ به‌روزرسانی‌اش کنید"));
+  } else if (wait || p.waiting) {
     card.classList.add("waiting");
-    info.append(el("div", "muted", "در دستگاه مقابل «قبول» را بزنید · کد ", name(wait.code)));
-    card.append(button("لغو", "", "", () => wait.abort.abort()));
+    info.append(el("div", "muted", "در دستگاه مقابل «قبول» را بزنید · کد ", name(p.code || "…")));
+    if (wait) card.append(button("لغو", "", "", () => wait.abort()));
   } else {
     info.append(el("div", "muted", os));
     if (errors[p.id]) info.append(el("div", "muted bad", errors[p.id]));
@@ -489,6 +609,11 @@ $("saveNick").onclick = async () => {
 };
 $("nick").onkeydown = e => { if (e.key === "Enter") $("saveNick").onclick(); };
 $("auto").onchange = () => save({ autoUpdate: $("auto").checked }).then(() => poll.now());
+$("shell").onchange = async () => {
+  const res = await save({ shellMenu: $("shell").checked });
+  if (!res.ok) say("منو تغییر نکرد", "bad");
+  poll.now();
+};
 $("chooseDir").onclick = async () => {
   $("chooseDir").disabled = true;
   say("");
@@ -507,6 +632,12 @@ function renderSettings(s) {
     $("dropTitle").textContent = "فایل‌ها را برای ارسال انتخاب کنید";
   }
   $("dir").textContent = s.dir;
+  $("shellField").hidden = !s.canShellMenu;
+  $("shell").checked = s.shellMenu;
+  render("trusted", Object.entries(s.trusted), () => Object.keys(s.trusted).length
+    ? Object.entries(s.trusted).map(([id, n]) => el("div", "row", el("div", "grow", name(n || id.slice(0, 8))),
+        button("حذف", "trash", "", () => post("/api/forget?peer=" + id).then(() => poll.now()))))
+    : [el("div", "muted", "هنوز دستگاهی نیست. هنگام قبول کردن اتصال می‌توانید اضافه کنید.")]);
   $("auto").checked = s.autoUpdate;
   $("chooseDir").hidden = !s.canChooseFolder;
   const dev = s.version === "0.0.0", u = s.update;
@@ -579,18 +710,29 @@ async function poll() {
     if (!linked.some(p => p.id === selected)) selected = linked[0]?.id || null;
     $("scan").classList.toggle("busy", s.scanning);
     $("scan").disabled = s.scanning;
-    render("peers", [peers.map(p => [p.id, p.name, p.os, p.connected]), selected, Object.entries(connecting).map(([k, v]) => [k, v.code]), errors, peers.length ? 0 : s.scanning],
+    render("peers", [peers.map(p => [p.id, p.name, p.os, p.v, p.connected, p.waiting, p.code]), selected, Object.keys(connecting), errors, peers.length ? 0 : s.scanning],
       () => peers.length ? peers.map(peerCard) : [radarCard(s.scanning)]);
+    for (const f of s.outbox || []) {
+      if (queued.has(f.id)) continue;
+      queued.add(f.id);
+      picked.push({ staged: f.id, name: f.name, size: f.size, mod: f.mod });
+    }
+    if (s.draft && s.draft !== queued.draft) $("text").value = queued.draft = s.draft;
     renderPicked();
+    render("texts", (s.texts || []).map(m => m.id), () => (s.texts || []).map(textCard).reverse());
+    renderWeb(s.web);
 
     $("requests").hidden = !s.requests.length;
     render("requests", s.requests.map(q => q.id), () => s.requests.map(q => {
-      const reply = v => post("/api/answer?id=" + q.id + "&accept=" + v).then(() => poll.now());
+      const always = el("input");
+      always.type = "checkbox";
+      const reply = v => post("/api/answer?id=" + q.id + "&accept=" + v + (always.checked ? "&remember=1" : "")).then(() => poll.now());
       return el("div", "sheet", tile("shield"),
         el("div", "title", name(q.from), " می‌خواهد وصل شود"),
         el("div", "muted", "کد روی هر دو دستگاه باید یکی باشد"),
         el("div", "code", ...[...q.code].map(c => el("b", "", c))),
         el("div", "muted", "بعد از قبول، این دستگاه می‌تواند بدون پرسیدن فایل بفرستد."),
+        el("label", "check", always, "دفعه‌های بعد بدون پرسیدن وصل شود"),
         el("div", "actions", button("رد", "", "", () => reply(0)), button("قبول", "ok", "main", () => reply(1))));
     }));
     document.title = s.requests.length ? "● درخواست اتصال — فرست" : "فرست — انتقال فایل در شبکه";

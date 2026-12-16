@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,20 @@ type Settings struct {
 	Name       string `json:"name"`
 	Dir        string `json:"dir"`
 	AutoUpdate bool   `json:"autoUpdate"`
+	ShellMenu  bool   `json:"shellMenu"`
+	// Device id to name. Trusted devices may connect without asking;
+	// remembered ones are connected to whenever they show up.
+	Trusted  map[string]string `json:"trusted"`
+	Remember map[string]string `json:"remember"`
+}
+
+// withMaps returns a copy with its own, non-nil device lists.
+func (s Settings) withMaps() Settings {
+	trusted, remember := map[string]string{}, map[string]string{}
+	maps.Copy(trusted, s.Trusted)
+	maps.Copy(remember, s.Remember)
+	s.Trusted, s.Remember = trusted, remember
+	return s
 }
 
 func configDir() string {
@@ -32,6 +47,7 @@ func loadSettings(file string, s Settings) Settings {
 	if data, err := os.ReadFile(file); err == nil && json.Unmarshal(data, &s) != nil {
 		return def
 	}
+	s = s.withMaps()
 	if s.Name == "" {
 		s.Name = def.Name
 	}
@@ -51,7 +67,7 @@ func (a *App) settings() Settings {
 func (a *App) change(edit func(*Settings)) error {
 	a.cfgMu.Lock()
 	defer a.cfgMu.Unlock()
-	next := a.cfg
+	next := a.cfg.withMaps() // readers may still hold the old lists
 	edit(&next)
 	if a.cfgFile != "" {
 		data, err := json.MarshalIndent(next, "", "  ")
