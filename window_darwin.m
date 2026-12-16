@@ -86,3 +86,17 @@ void ferestAttention(void) {
 		[NSApp requestUserAttention:NSCriticalRequest];
 	});
 }
+
+// Shows the system folder chooser; returns NULL if cancelled. Must not be called on the main thread.
+char *ferestChooseFolder(void) {
+	__block char *picked = NULL;
+	dispatch_sync(dispatch_get_main_queue(), ^{
+		NSOpenPanel *panel = [NSOpenPanel openPanel];
+		panel.canChooseDirectories = YES;
+		panel.canChooseFiles = NO;
+		panel.canCreateDirectories = YES;
+		[NSApp activateIgnoringOtherApps:YES];
+		if ([panel runModal] == NSModalResponseOK) picked = strdup(panel.URL.path.UTF8String);
+	});
+	return picked;
+}

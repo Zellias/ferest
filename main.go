@@ -92,6 +92,7 @@ type Incoming struct {
 	Saved  int    `json:"saved"`
 	Status string `json:"status"` // active, done, failed
 	files  []FileMeta
+	dir    string // fixed when the transfer starts
 	used   []bool
 	ip     string
 	busy   int
@@ -106,9 +107,14 @@ type outgoing struct {
 }
 
 type App struct {
-	id, name, dir, uiToken string
-	port                   int
-	client                 *http.Client
+	id, uiToken string
+	cfgMu       sync.RWMutex
+	cfg         Settings
+	cfgFile     string                 // empty: do not save
+	pickFolder  func() (string, error) // nil without a window
+	update      Update
+	port        int
+	client      *http.Client
 
 	mu       sync.Mutex
 	peers    map[string]*Peer
@@ -125,7 +131,7 @@ type App struct {
 
 func newApp(name, dir string) *App {
 	return &App{
-		id: token(8), name: name, dir: dir, uiToken: token(16), lastSeen: time.Now(),
+		id: token(8), cfg: Settings{Name: name, Dir: dir, AutoUpdate: true}, uiToken: token(16), lastSeen: time.Now(),
 		// No overall timeout: large files take long. No proxy: traffic stays on the LAN.
 		client: &http.Client{Transport: &http.Transport{
 			DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
@@ -150,7 +156,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 func (a *App) beacon() Beacon {
-	return Beacon{App: "ferest", ID: a.id, Name: a.name, OS: runtime.GOOS, Port: a.port}
+	return Beacon{App: "ferest", ID: a.id, Name: a.settings().Name, OS: runtime.GOOS, Port: a.port}
 }
 
 // ---------- discovery ----------
@@ -513,7 +519,7 @@ func (a *App) handleOffer(w http.ResponseWriter, r *http.Request) {
 	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
 	id := token(16)
 	t := &Incoming{ID: id, Count: len(req.Files), Status: "active",
-		files: req.Files, used: make([]bool, len(req.Files)), ip: ip, last: time.Now()}
+		files: req.Files, dir: a.settings().Dir, used: make([]bool, len(req.Files)), ip: ip, last: time.Now()}
 	for _, f := range req.Files {
 		t.Total += f.Size
 	}
@@ -557,7 +563,7 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request) {
 	meta := t.files[idx]
 	a.mu.Unlock()
 
-	err = a.save(meta, io.TeeReader(r.Body, counter{a, t}))
+	err = a.save(t.dir, meta, io.TeeReader(r.Body, counter{a, t}))
 
 	a.mu.Lock()
 	t.busy--
@@ -612,17 +618,17 @@ func cleanName(name string) (string, bool) {
 	return strings.Join(parts, "/"), true
 }
 
-// save writes one file under a.dir without ever overwriting an existing one.
-func (a *App) save(meta FileMeta, body io.Reader) error {
+// save writes one file under dir without ever overwriting an existing one.
+func (a *App) save(dir string, meta FileMeta, body io.Reader) error {
 	name, ok := cleanName(meta.Name)
 	if !ok {
 		return errors.New("bad name")
 	}
-	if err := os.MkdirAll(a.dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	// os.Root refuses any path or symlink that would leave the download folder.
-	root, err := os.OpenRoot(a.dir)
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
@@ -710,6 +716,16 @@ func (a *App) uiHandler(host string, quit func()) http.Handler {
 		q := r.URL.Query()
 		writeJSON(w, map[string]bool{"ok": a.answer(q.Get("id"), q.Get("accept") == "1")})
 	})
+	api("POST /api/settings", a.apiSettings)
+	api("POST /api/choose-folder", a.apiChooseFolder)
+	api("POST /api/update/check", func(w http.ResponseWriter, r *http.Request) {
+		a.checkUpdate()
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+	api("POST /api/update/install", func(w http.ResponseWriter, r *http.Request) {
+		go a.installUpdate()
+		writeJSON(w, map[string]bool{"ok": true})
+	})
 	api("POST /api/scan", func(w http.ResponseWriter, r *http.Request) {
 		go a.scan()
 		writeJSON(w, map[string]bool{"ok": true})
@@ -719,8 +735,9 @@ func (a *App) uiHandler(host string, quit func()) http.Handler {
 	api("POST /api/offer", a.apiOffer)
 	api("POST /api/send", a.apiSend)
 	api("POST /api/open", func(w http.ResponseWriter, r *http.Request) {
-		os.MkdirAll(a.dir, 0o755)
-		openPath(a.dir)
+		dir := a.settings().Dir
+		os.MkdirAll(dir, 0o755)
+		openPath(dir)
 		writeJSON(w, map[string]bool{"ok": true})
 	})
 	api("POST /api/quit", func(w http.ResponseWriter, r *http.Request) {
@@ -762,7 +779,9 @@ func (a *App) apiState(w http.ResponseWriter, r *http.Request) {
 		in = append(in, t)
 	}
 	slices.SortFunc(in, func(x, y *Incoming) int { return strings.Compare(x.ID, y.ID) })
-	writeJSON(w, map[string]any{"name": a.name, "dir": a.dir,
+	cfg := a.settings()
+	writeJSON(w, map[string]any{"name": cfg.Name, "dir": cfg.Dir, "autoUpdate": cfg.AutoUpdate,
+		"version": version, "update": a.update, "canChooseFolder": a.pickFolder != nil,
 		"peers": peers, "requests": requests, "scanning": a.scanning, "incoming": in})
 }
 
@@ -908,6 +927,64 @@ func (a *App) apiSend(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(res.StatusCode)
 }
 
+func (a *App) apiSettings(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name       *string `json:"name"`
+		AutoUpdate *bool   `json:"autoUpdate"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	var nick string
+	if req.Name != nil {
+		var err error
+		if nick, err = cleanNick(*req.Name); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+	err := a.change(func(s *Settings) {
+		if req.Name != nil {
+			s.Name = nick
+		}
+		if req.AutoUpdate != nil {
+			s.AutoUpdate = *req.AutoUpdate
+		}
+	})
+	if err != nil {
+		http.Error(w, "could not save", http.StatusInternalServerError)
+		return
+	}
+	a.announce(false, broadcastTargets()...) // others see the new name at once
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// apiChooseFolder lets the user pick where received files go. The path comes only
+// from the system dialog, never from the page.
+func (a *App) apiChooseFolder(w http.ResponseWriter, r *http.Request) {
+	if a.pickFolder == nil {
+		http.Error(w, "no window", http.StatusNotImplemented)
+		return
+	}
+	dir, err := a.pickFolder()
+	if err != nil {
+		http.Error(w, "dialog failed", http.StatusInternalServerError)
+		return
+	}
+	if dir != "" {
+		if !writable(dir) {
+			http.Error(w, "folder is read-only", http.StatusForbidden)
+			return
+		}
+		if err := a.change(func(s *Settings) { s.Dir = dir }); err != nil {
+			http.Error(w, "could not save", http.StatusInternalServerError)
+			return
+		}
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
 // ---------- startup ----------
 
 func openPath(target string) {
@@ -942,13 +1019,31 @@ func main() {
 	name := flag.String("name", strings.TrimSuffix(host, ".local"), "name shown to other computers")
 	dir := flag.String("dir", filepath.Join(home, "Downloads", "Ferest"), "folder for received files")
 	noBrowser := flag.Bool("no-browser", false, "run without a window and print the page address")
+	updated := flag.Bool("updated", false, "set when restarting after an update")
 	flag.Parse()
+	if *updated {
+		time.Sleep(1500 * time.Millisecond) // let the old copy release its ports
+	}
+	cleanupUpdate()
 
 	if !*noBrowser && alreadyRunning(net.JoinHostPort("127.0.0.1", strconv.Itoa(uiPort))) {
 		return
 	}
 
 	a := newApp(*name, *dir)
+	if !*noBrowser {
+		a.cfgFile = filepath.Join(configDir(), "config.json")
+		a.cfg = loadSettings(a.cfgFile, a.cfg)
+		// Explicit flags win over saved settings.
+		flag.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "name":
+				a.cfg.Name = *name
+			case "dir":
+				a.cfg.Dir = *dir
+			}
+		})
+	}
 
 	peerL, err := listen("", transferPort)
 	if err != nil {
@@ -969,11 +1064,12 @@ func main() {
 
 	uiHost := uiL.Addr().String()
 	link := "http://" + uiHost + "/#" + a.uiToken
-	fmt.Printf("Ferest is running as %q.\nOpen: %s\nReceived files: %s\n", a.name, link, a.dir)
+	fmt.Printf("Ferest is running as %q.\nOpen: %s\nReceived files: %s\n", a.settings().Name, link, a.settings().Dir)
 	s := &http.Server{Handler: a.uiHandler(uiHost, func() { os.Exit(0) }), ReadHeaderTimeout: 10 * time.Second}
 	if *noBrowser {
 		log.Fatal(s.Serve(uiL))
 	}
 	go func() { log.Fatal(s.Serve(uiL)) }()
+	go a.autoUpdate()
 	runWindow(a, link)
 }

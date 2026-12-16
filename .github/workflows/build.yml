@@ -16,7 +16,9 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod, cache: false }
       - run: go test ./...
-      - run: ./build-mac.sh
+      - run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then export VERSION="${GITHUB_REF_NAME#v}"; fi
+          ./build-mac.sh
       - uses: actions/upload-artifact@v4
         with: { name: mac, path: dist/Ferest-Mac.dmg }
 
@@ -30,7 +32,8 @@ jobs:
       - name: Build Ferest.exe
         run: |
           go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -ico assets/icon.ico -o rsrc_windows_amd64.syso
-          go build -trimpath -ldflags="-s -w -H windowsgui" -o Ferest.exe .
+          $version = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME.TrimStart("v") } else { "0.0.0" }
+          go build -trimpath -ldflags="-s -w -H windowsgui -X main.version=$version" -o Ferest.exe .
       - name: Check that it starts and answers
         run: |
           $p = Start-Process .\Ferest.exe -ArgumentList "-no-browser" -PassThru

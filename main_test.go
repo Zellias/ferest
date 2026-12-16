@@ -97,7 +97,7 @@ func TestTransfer(t *testing.T) {
 		}
 	}
 	for name, want := range map[string][]byte{"big.bin": big, "پوشه/متن.txt": data[1], "empty": {}, "big (1).bin": data[3]} {
-		got, err := os.ReadFile(filepath.Join(b.dir, name))
+		got, err := os.ReadFile(filepath.Join(b.settings().Dir, name))
 		if err != nil || !bytes.Equal(got, want) {
 			t.Errorf("%s: wrong content (%v)", name, err)
 		}
@@ -153,10 +153,10 @@ func TestProtection(t *testing.T) {
 	}
 
 	// A short body must not leave a file behind.
-	if err := a.save(FileMeta{"half.bin", 100}, bytes.NewReader([]byte("abc"))); err == nil {
+	if err := a.save(a.settings().Dir, FileMeta{"half.bin", 100}, bytes.NewReader([]byte("abc"))); err == nil {
 		t.Error("truncated file accepted")
 	}
-	if left, _ := os.ReadDir(a.dir); len(left) != 0 {
+	if left, _ := os.ReadDir(a.settings().Dir); len(left) != 0 {
 		t.Errorf("leftovers: %v", left)
 	}
 }

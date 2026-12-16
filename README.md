@@ -1,8 +1,8 @@
 # فرست — انتقال فایل در شبکهٔ محلی (ویندوز و مک)
 
-**Ferest**: send files and folders between Windows and macOS computers on the same network. No internet, no account, no IP addresses: discover, connect with a matching code, and drag files. Download from [Releases](https://github.com/Zellias/ferest/releases/latest).
+**Ferest**: send files and folders between Windows and macOS computers on the same network. No account, no IP addresses, no internet needed for transfers (only to check for updates): discover, connect with a matching code, and drag files. Download from [Releases](https://github.com/Zellias/ferest/releases/latest).
 
-بدون اینترنت، بدون نصب، بدون حساب کاربری. فایل مستقیم از یک کامپیوتر به دیگری می‌رود.
+انتقال بدون اینترنت و بدون حساب کاربری. فایل مستقیم از یک کامپیوتر به دیگری می‌رود.
 
 ## دانلود و نصب
 
@@ -25,6 +25,12 @@
 4. حالا هر دو طرف می‌توانند فایل یا پوشه بفرستند، تا وقتی «قطع اتصال» بزنید یا برنامه بسته شود.
 
 فایل‌ها در `Downloads/Ferest` ذخیره می‌شوند و هیچ فایلی بازنویسی نمی‌شود.
+
+## تنظیمات
+
+- **نام مستعار:** نامی که دیگران می‌بینند (تا ۳۰ حرف).
+- **پوشهٔ دریافت:** هر پوشه‌ای را می‌توانید انتخاب کنید.
+- **به‌روزرسانی خودکار:** برنامه هنگام اجرا و هر چند ساعت نسخهٔ جدید را از GitHub Releases می‌گیرد، درستی فایل (SHA-256) را بررسی می‌کند، نصب می‌کند و دوباره باز می‌شود. وقتی دستگاهی وصل است این کار را خودکار انجام نمی‌دهد. اگر خاموشش کنید، فقط خبر می‌دهد.
 
 ## اگر دستگاه مقابل دیده نشد
 

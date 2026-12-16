@@ -24,6 +24,9 @@
   button:hover:not(:disabled) { border-color:var(--accent); }
   button.main { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:700; }
   button:disabled { opacity:.45; cursor:default; }
+  input[type=text] { font:inherit; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:4px 12px; min-width:0; }
+  input[type=checkbox] { accent-color:var(--accent); width:16px; height:16px; }
+  .path { direction:ltr; text-align:right; }
   .drop { border:2px dashed var(--line); border-radius:16px; padding:26px; text-align:center; background:var(--card); }
   .drop.over { border-color:var(--accent); background:var(--soft); }
   .avatar { width:44px; height:44px; border-radius:50%; background:var(--soft); color:var(--accent); display:grid; place-items:center; font-weight:700; font-size:18px; flex:none; }
@@ -46,8 +49,35 @@
       <h1>فرست</h1>
       <div class="muted" id="me">در حال اتصال…</div>
     </div>
+    <button id="openSettings" aria-expanded="false">تنظیمات</button>
     <button id="openDir">پوشهٔ دریافتی‌ها</button>
     <button id="quit">خروج</button>
+  </div>
+
+  <div class="card ask" id="update" hidden style="margin-top:14px">
+    <div class="row">
+      <div class="grow" id="updateText"></div>
+      <button class="main" id="install">نصب به‌روزرسانی</button>
+    </div>
+  </div>
+
+  <div class="card" id="settings" hidden style="margin-top:14px">
+    <label for="nick">نام مستعار (دیگران شما را با این نام می‌بینند)</label>
+    <div class="row">
+      <input type="text" id="nick" class="grow" maxlength="30" dir="auto">
+      <button class="main" id="saveNick">ذخیره</button>
+    </div>
+    <div style="margin-top:12px">پوشهٔ دریافت</div>
+    <div class="row">
+      <div class="grow muted path"><bdi id="dir" dir="ltr"></bdi></div>
+      <button id="chooseDir">تغییر پوشه</button>
+    </div>
+    <label class="row" style="margin-top:12px"><input type="checkbox" id="auto"> <span class="grow">به‌روزرسانی خودکار (وقتی دستگاهی وصل نیست)</span></label>
+    <div class="row" style="margin-top:8px">
+      <div class="grow muted" id="ver"></div>
+      <button id="check">بررسی به‌روزرسانی</button>
+    </div>
+    <div class="muted" id="setMsg"></div>
   </div>
 
   <div id="requests"></div>
@@ -85,7 +115,7 @@ if (location.hash.length > 1) { sessionStorage.token = location.hash.slice(1); h
 const token = sessionStorage.token || "";
 const api = (path, opt = {}) => fetch(path, { ...opt, headers: { "X-Token": token, ...(opt.headers || {}) } });
 
-let picked = [], selected = null, peers = [], sending = 0, stopped = false;
+let picked = [], selected = null, peers = [], sending = 0, stopped = false, state = {};
 const connecting = {}; // computer id -> { code, abort }
 const errors = {};     // computer id -> why the last connect failed
 
@@ -249,6 +279,55 @@ function peerCard(p) {
   return card;
 }
 
+const say = (text, cls = "") => { $("setMsg").textContent = text; $("setMsg").className = "muted " + cls; };
+const save = body => api("/api/settings", { method: "POST", body: JSON.stringify(body) });
+$("openSettings").onclick = () => {
+  const show = $("settings").hidden;
+  $("settings").hidden = !show;
+  $("openSettings").setAttribute("aria-expanded", show);
+  if (show) { $("nick").value = state.name || ""; say(""); }
+};
+$("saveNick").onclick = async () => {
+  const res = await save({ name: $("nick").value });
+  say(res.ok ? "ذخیره شد ✓" : "این نام قابل استفاده نیست", res.ok ? "ok" : "bad");
+  await poll.now();
+  if (res.ok) $("nick").value = state.name;
+};
+$("nick").onkeydown = e => { if (e.key === "Enter") $("saveNick").onclick(); };
+$("auto").onchange = () => save({ autoUpdate: $("auto").checked }).then(() => poll.now());
+$("chooseDir").onclick = async () => {
+  $("chooseDir").disabled = true;
+  say("");
+  const res = await post("/api/choose-folder");
+  $("chooseDir").disabled = false;
+  if (!res.ok) say(res.status === 403 ? "در این پوشه نمی‌شود فایل ساخت" : "پوشه انتخاب نشد", "bad");
+  poll.now();
+};
+$("check").onclick = () => post("/api/update/check").then(() => poll.now());
+$("install").onclick = () => post("/api/update/install").then(() => poll.now());
+
+function renderSettings(s) {
+  $("dir").textContent = s.dir;
+  $("auto").checked = s.autoUpdate;
+  $("chooseDir").hidden = !s.canChooseFolder;
+  const dev = s.version === "0.0.0", u = s.update;
+  const latest = u.latest.replace(/^v/, "");
+  $("ver").textContent = "نسخهٔ " + (dev ? "آزمایشی" : s.version) + ({
+    checking: " · در حال بررسی…", current: " · آخرین نسخه است", available: " · نسخهٔ " + latest + " آماده است",
+    failed: u.error === "check" ? " · بررسی ممکن نشد؛ اینترنت را ببینید" : "" }[u.status] || "");
+  $("check").disabled = ["checking", "installing", "restarting"].includes(u.status);
+  const text = {
+    available: "نسخهٔ جدید " + latest + " منتشر شده است.",
+    installing: "در حال دانلود و نصب نسخهٔ " + latest + "…",
+    restarting: "نصب شد؛ برنامه دوباره باز می‌شود…",
+  }[u.status] || (u.status === "failed" && u.error === "install" ? "نصب خودکار انجام نشد. می‌توانید از github.com/Zellias/ferest/releases دانلود کنید." : "");
+  $("update").hidden = !text;
+  $("updateText").textContent = text;
+  $("install").hidden = !(u.status === "available" || (u.status === "failed" && u.error === "install"));
+  // On Windows the old window stays behind after the restart, so close it.
+  if (u.status === "restarting") setTimeout(() => window.close(), 1000);
+}
+
 $("openDir").onclick = () => api("/api/open", { method: "POST" });
 $("quit").onclick = async () => {
   await api("/api/quit", { method: "POST" });
@@ -271,6 +350,8 @@ async function poll() {
     const res = await api("/api/state");
     if (res.status === 403) { $("me").textContent = "این صفحه منقضی شده؛ برنامه را دوباره اجرا کنید."; return; }
     const s = await res.json();
+    state = s;
+    renderSettings(s);
     $("me").replaceChildren("این دستگاه با نام ", name(s.name), " دیده می‌شود");
     peers = s.peers;
     const linked = peers.filter(p => p.connected);

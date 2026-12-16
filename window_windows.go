@@ -1,5 +1,3 @@
-//go:build !darwin
-
 package main
 
 import (
@@ -9,17 +7,20 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
-func configDir() string {
-	base, err := os.UserConfigDir()
-	if err != nil {
-		base = os.TempDir()
-	}
-	dir := filepath.Join(base, "Ferest")
-	os.MkdirAll(dir, 0o700)
-	return dir
+// chooseFolder shows the Windows folder dialog; an empty result means it was cancelled.
+func chooseFolder() (string, error) {
+	cmd := exec.Command("powershell", "-NoProfile", "-STA", "-Command",
+		`[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; `+
+			`$o=New-Object System.Windows.Forms.Form -Property @{TopMost=$true}; `+
+			`$d=New-Object System.Windows.Forms.FolderBrowserDialog; `+
+			`if($d.ShowDialog($o) -eq 'OK'){[Console]::Write($d.SelectedPath)}`)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	out, err := cmd.Output()
+	return strings.TrimSpace(string(out)), err
 }
 
 // openWindow shows the page as its own app window using Edge (part of Windows) or Chrome.
@@ -71,6 +72,7 @@ func alreadyRunning(uiAddr string) bool {
 
 // runWindow opens the window and quits the program once it has been closed.
 func runWindow(a *App, link string) {
+	a.pickFolder = chooseFolder
 	if err := os.WriteFile(filepath.Join(configDir(), "instance"), []byte(link), 0o600); err != nil {
 		log.Println(err)
 	}

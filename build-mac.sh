@@ -2,14 +2,14 @@
 # Builds Ferest.app (Apple Silicon + Intel) and Ferest-Mac.dmg in dist/.
 set -e
 cd "$(dirname "$0")"
-VERSION="${VERSION:-1.0.0}"
+VERSION="${VERSION:-0.0.0}" # 0.0.0 is a development build that never updates itself
 rm -rf dist
 APP=dist/Ferest.app
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" dist/tmp/icon.iconset
 
 export MACOSX_DEPLOYMENT_TARGET=13.0
 for arch in arm64 amd64; do
-  CGO_ENABLED=1 GOOS=darwin GOARCH=$arch go build -trimpath -ldflags="-s -w" -o dist/tmp/$arch .
+  CGO_ENABLED=1 GOOS=darwin GOARCH=$arch go build -trimpath -ldflags="-s -w -X main.version=$VERSION" -o dist/tmp/$arch .
 done
 lipo -create -output "$APP/Contents/MacOS/Ferest" dist/tmp/arm64 dist/tmp/amd64
 

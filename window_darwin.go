@@ -6,6 +6,7 @@ package main
 #include <stdlib.h>
 void ferestRun(const char *url);
 void ferestAttention(void);
+char *ferestChooseFolder(void);
 */
 import "C"
 
@@ -22,6 +23,14 @@ func alreadyRunning(string) bool { return false } // macOS itself reopens a runn
 // runWindow shows the app window and returns only when the app quits.
 func runWindow(a *App, link string) {
 	a.notify = func() { C.ferestAttention() }
+	a.pickFolder = func() (string, error) {
+		p := C.ferestChooseFolder()
+		if p == nil {
+			return "", nil
+		}
+		defer C.free(unsafe.Pointer(p))
+		return C.GoString(p), nil
+	}
 	url := C.CString(link)
 	defer C.free(unsafe.Pointer(url))
 	C.ferestRun(url)
